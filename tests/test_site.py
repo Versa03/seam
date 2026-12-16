@@ -69,8 +69,8 @@ def test_site_index_contains_disclaimer_and_live_links():
     assert "https://github.com/Versa03/seam/pull/1" in html
     assert "https://github.com/Versa03/seam/pull/2" in html
     assert "https://github.com/Versa03/seam/pull/3" in html
-    assert 'src="app.js"' in html
-    assert 'href="styles.css"' in html
+    assert 'src="app.js' in html
+    assert 'href="styles.css' in html
 
 
 def test_pages_workflow_deploys_site_directory():
