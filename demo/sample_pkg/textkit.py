@@ -8,9 +8,10 @@ IRREGULAR_RULES: dict[str, str] = {}
 
 def camelize(text: str, uppercase_first_letter: bool = True) -> str:
     """Convert snake_case words into CamelCase."""
+    camel = "".join(part[:1].upper() + part[1:] for part in text.split("_"))
     if uppercase_first_letter:
-        return re.sub(r"(?:^|_)(.)", lambda match: match.group(1).upper(), text)
-    return text[:1].lower() + camelize(text)[1:]
+        return camel
+    return camel[:1].lower() + camel[1:]
 
 
 def ordinal(number: int) -> str:
