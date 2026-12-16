@@ -8,6 +8,7 @@ import os
 import struct
 import subprocess
 import sys
+import textwrap
 import threading
 from pathlib import Path
 
@@ -15,6 +16,9 @@ import psutil
 import pytest
 
 from seam_diff import sandbox
+from seam_diff.model import Span
+from seam_diff.normalize import normalize
+from seam_diff.pool import WorkerHandle, WorkerPool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -809,3 +813,276 @@ def test_linux_sandbox_blocks_breakout_and_keeps_worker_features(tmp_path):
     assert data["probe_exists"] is False
     assert data["memory"] == "MemoryError"
     assert not probe.exists()
+
+
+# --- end-to-end WorkerHandle / WorkerPool sandboxing ----------------------------------------
+
+ENV_REPORT_SRC = textwrap.dedent(
+    """\
+    import os
+
+
+    def env_report():
+        return (
+            os.environ.get("FIREWORKS_API_KEY"),
+            os.environ.get("GITHUB_TOKEN"),
+            os.environ.get("AWS_SECRET_ACCESS_KEY"),
+            os.environ.get("TEMP"),
+            os.environ.get("TMP"),
+        )
+    """
+)
+
+CTYPES_WIN_SPAWN_SRC = textwrap.dedent(
+    """\
+    import ctypes
+
+
+    class STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("lpReserved", ctypes.c_wchar_p),
+            ("lpDesktop", ctypes.c_wchar_p),
+            ("lpTitle", ctypes.c_wchar_p),
+            ("dwX", ctypes.c_uint32),
+            ("dwY", ctypes.c_uint32),
+            ("dwXSize", ctypes.c_uint32),
+            ("dwYSize", ctypes.c_uint32),
+            ("dwXCountChars", ctypes.c_uint32),
+            ("dwYCountChars", ctypes.c_uint32),
+            ("dwFillAttribute", ctypes.c_uint32),
+            ("dwFlags", ctypes.c_uint32),
+            ("wShowWindow", ctypes.c_uint16),
+            ("cbReserved2", ctypes.c_uint16),
+            ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", ctypes.c_void_p),
+            ("hStdOutput", ctypes.c_void_p),
+            ("hStdError", ctypes.c_void_p),
+        ]
+
+
+    class PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", ctypes.c_void_p),
+            ("hThread", ctypes.c_void_p),
+            ("dwProcessId", ctypes.c_uint32),
+            ("dwThreadId", ctypes.c_uint32),
+        ]
+
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateProcessW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    _kernel32.CreateProcessW.restype = ctypes.c_int
+    _kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    _kernel32.CloseHandle.restype = ctypes.c_int
+
+
+    def raw_create_process():
+        startup = STARTUPINFOW()
+        startup.cb = ctypes.sizeof(STARTUPINFOW)
+        info = PROCESS_INFORMATION()
+        command = ctypes.create_unicode_buffer("cmd.exe /c exit 0")
+        ctypes.set_last_error(0)
+        ok = _kernel32.CreateProcessW(
+            None,
+            command,
+            None,
+            None,
+            0,
+            0,
+            None,
+            None,
+            ctypes.byref(startup),
+            ctypes.byref(info),
+        )
+        error = ctypes.get_last_error()
+        if ok:
+            _kernel32.CloseHandle(info.hThread)
+            _kernel32.CloseHandle(info.hProcess)
+        return (bool(ok), int(error))
+
+
+    def plain(x):
+        return x + 1
+    """
+)
+
+CTYPES_LINUX_SPAWN_SRC = textwrap.dedent(
+    """\
+    import ctypes
+    import os
+
+    _libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    _libc.fork.argtypes = []
+    _libc.fork.restype = ctypes.c_int
+    _libc.socket.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    _libc.socket.restype = ctypes.c_int
+    _libc.open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+    _libc.open.restype = ctypes.c_int
+
+
+    def raw_breakout(path):
+        out = []
+        ctypes.set_errno(0)
+        fork_result = int(_libc.fork())
+        out.append(fork_result)
+        out.append(int(ctypes.get_errno()))
+        if fork_result == 0:
+            os._exit(0)
+        ctypes.set_errno(0)
+        sock = int(_libc.socket(2, 1, 0))
+        out.append(sock)
+        out.append(int(ctypes.get_errno()))
+        ctypes.set_errno(0)
+        fd = int(_libc.open(os.fsencode(path), 1 | 64, 384))
+        out.append(fd)
+        out.append(int(ctypes.get_errno()))
+        return tuple(out)
+
+
+    def plain(x):
+        return x + 1
+    """
+)
+
+MEMORY_BOMB_SRC = textwrap.dedent(
+    """\
+    def bomb():
+        buf = bytearray(400 * 1024 * 1024)
+        for index in range(0, len(buf), 4096):
+            buf[index] = 1
+        return len(buf)
+
+
+    def plain(x):
+        return x + 1
+    """
+)
+
+COV_TARGET_SRC = textwrap.dedent(
+    """\
+    def f(x):
+        if x > 0:
+            return 1
+        return 0
+    """
+)
+
+
+def _nf_text(node):
+    return None if node[0] == "none" else node[2]
+
+
+def test_worker_pool_reports_os_sandbox_layers_and_strips_secrets(tmp_path, monkeypatch):
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "envmod.py").write_text(ENV_REPORT_SRC, encoding="utf-8")
+    monkeypatch.setenv("FIREWORKS_API_KEY", "fw-fake-secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "gh-fake-token")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-fake-secret")
+    temp_value = None
+    with WorkerPool(root, root) as pool:
+        for handle in (pool.old, pool.new, pool.old2):
+            assert "audit_hook" in handle.sandbox_layers
+        if os.name == "nt":
+            assert "job_object" in pool.old.sandbox_layers
+        else:
+            assert {"seccomp", "rlimit", "no_new_privs"}.issubset(pool.old.sandbox_layers)
+        obs = pool.old.call("envmod", "env_report", (), {}, 1, 10.0)
+        assert obs.kind == "return"
+        children = obs.value_nf[2]
+        assert [_nf_text(child) for child in children[:3]] == [None, None, None]
+        temp_value = _nf_text(children[3])
+        tmp_value = _nf_text(children[4])
+        assert temp_value and tmp_value
+        assert temp_value == tmp_value
+        assert Path(temp_value).is_dir()
+        assert Path(temp_value).name.startswith("seam-w-old-")
+        assert temp_value == pool.old._temp_dir
+    assert temp_value is not None
+    assert not Path(temp_value).exists()
+
+
+def test_worker_blocks_ctypes_process_spawn_at_os_level(tmp_path):
+    if os.name != "nt" and not sys.platform.startswith("linux"):
+        pytest.skip("OS sandbox is available on Windows and Linux only")
+    root = tmp_path / "work"
+    root.mkdir()
+    if os.name == "nt":
+        (root / "ctypes_spawn.py").write_text(CTYPES_WIN_SPAWN_SRC, encoding="utf-8")
+        with WorkerPool(root, root) as pool:
+            handle = pool.old
+            assert handle.load("ctypes_spawn", "raw_create_process").ok
+            obs = handle.call("ctypes_spawn", "raw_create_process", (), {}, 1, 15.0)
+            assert obs.kind == "return"
+            children = obs.value_nf[2]
+            assert children[0][2] is False
+            assert children[1][2] != 0
+            obs2 = handle.call("ctypes_spawn", "plain", (41,), {}, 1, 10.0)
+            assert obs2.kind == "return"
+            assert obs2.value_nf == normalize(42)
+    else:
+        probe = tmp_path / "seam_sandbox_probe"
+        (root / "ctypes_spawn.py").write_text(CTYPES_LINUX_SPAWN_SRC, encoding="utf-8")
+        with WorkerPool(root, root) as pool:
+            handle = pool.old
+            assert handle.load("ctypes_spawn", "raw_breakout").ok
+            obs = handle.call("ctypes_spawn", "raw_breakout", (str(probe),), {}, 1, 15.0)
+            assert obs.kind == "return"
+            values = [child[2] for child in obs.value_nf[2]]
+            assert values == [-1, errno.EPERM, -1, errno.EPERM, -1, errno.EPERM]
+            assert not probe.exists()
+            obs2 = handle.call("ctypes_spawn", "plain", (41,), {}, 1, 10.0)
+            assert obs2.kind == "return"
+            assert obs2.value_nf == normalize(42)
+
+
+def test_worker_memory_bomb_recovers_cleanly_with_zero_orphans(tmp_path):
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "memmod.py").write_text(MEMORY_BOMB_SRC, encoding="utf-8")
+    handle = WorkerHandle(root, side="old", hash_seed="1", mem_limit_mb=256)
+    handle.start()
+    try:
+        assert handle.load("memmod", "bomb").ok
+        assert handle.load("memmod", "plain").ok
+        obs = handle.call("memmod", "bomb", (), {}, 1, timeout_s=60.0)
+        assert obs.kind in ("raise", "crash")
+        obs2 = handle.call("memmod", "plain", (41,), {}, 1, timeout_s=10.0)
+        assert obs2.kind == "return"
+        assert obs2.value_nf == normalize(42)
+    finally:
+        handle.close()
+    for pid in handle.pids:
+        assert not psutil.pid_exists(pid)
+
+
+def test_coverage_and_profile_work_in_sandboxed_worker(tmp_path):
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "covmod.py").write_text(COV_TARGET_SRC, encoding="utf-8")
+    with WorkerPool(root, root) as pool:
+        handle = pool.old
+        assert handle.load("covmod", "f").ok
+        handle.cov_start("covmod")
+        obs = handle.call("covmod", "f", (1,), {}, 1, 5.0)
+        assert obs.kind == "return"
+        stats = handle.cov_stop("covmod", Span(1, 4))
+        assert stats.branch_pct == 50.0
+        assert stats.arcs_total == 2
+        assert stats.arcs_hit == 1
+        prof = handle.profile("covmod", "f", (1,), {}, 1, 5.0)
+        assert prof.kind == "return"
+        assert prof.opcodes > 0
+        assert prof.repeats_run >= 1

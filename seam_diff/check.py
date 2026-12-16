@@ -149,7 +149,12 @@ def run_check(
 
     if runnable:
         with worktrees(repo, base_sha, head_sha) as (base_root, head_root):
-            with WorkerPool(base_root, head_root) as pool:
+            with WorkerPool(
+                base_root,
+                head_root,
+                sandbox=cfg.worker_sandbox,
+                mem_limit_mb=cfg.worker_mem_limit_mb,
+            ) as pool:
                 for pair, purity, plan in runnable:
                     if time.monotonic() - t0 > cfg.job_budget_s:
                         results[pair.id] = _unverifiable(

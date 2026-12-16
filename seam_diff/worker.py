@@ -27,6 +27,8 @@ from typing import Any
 _guard_active = False
 _guard_event: str | None = None
 _normalize: Any = None
+_sandbox: Any = None
+_applied_sandbox: list[str] = []
 _cov: Any = None
 _cov_file: str | None = None
 _orig_stdout: Any = None
@@ -148,6 +150,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="seam-worker")
     parser.add_argument("--root", required=True)
     parser.add_argument("--parent-pid", type=int, required=True)
+    parser.add_argument("--no-sandbox", action="store_true", default=False)
+    parser.add_argument("--mem-limit-mb", type=int, default=1024)
     return parser.parse_args(argv)
 
 
@@ -255,7 +259,20 @@ def _resolve(module: str, qualname: str) -> Any:
 
 
 def _op_hello(req: dict[str, Any]) -> dict[str, Any]:
-    return {"ok": True, "pid": os.getpid(), "python": sys.version.split()[0]}
+    try:
+        layers = list(
+            _sandbox.detect_active_layers(include_audit=True, applied=_applied_sandbox)
+        )
+    except BaseException:
+        layers = [str(name) for name in _applied_sandbox]
+        if "audit_hook" not in layers:
+            layers.append("audit_hook")
+    return {
+        "ok": True,
+        "pid": os.getpid(),
+        "python": sys.version.split()[0],
+        "sandbox": layers,
+    }
 
 
 def _op_load(req: dict[str, Any]) -> dict[str, Any]:
@@ -851,7 +868,7 @@ def _op_shutdown(req: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    global _normalize
+    global _normalize, _sandbox, _applied_sandbox
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     root = Path(args.root).resolve()
     proto_in, proto_out = _setup_streams()
@@ -859,8 +876,20 @@ def main(argv: list[str] | None = None) -> int:
     here = Path(__file__).resolve().parent
     _normalize = _load_private("_seam_normalize", here / "normalize.py")
     proto = _load_private("_seam_protocol", here / "protocol.py")
+    _sandbox = _load_private("_seam_sandbox", here / "sandbox.py")
     sys.addaudithook(_audit_hook)
     _start_watchdog(args.parent_pid)
+    applied: list[str] = []
+    if not args.no_sandbox and sys.platform.startswith("linux"):
+        try:
+            import coverage  # noqa: F401
+        except BaseException:
+            pass
+        try:
+            applied = list(_sandbox.apply_linux_sandbox(mem_limit_mb=args.mem_limit_mb))
+        except (OSError, ValueError):
+            applied = []
+    _applied_sandbox = list(applied)
     handlers = {
         "hello": _op_hello,
         "load": _op_load,
