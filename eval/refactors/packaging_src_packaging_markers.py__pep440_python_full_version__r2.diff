@@ -1,0 +1,15 @@
+--- a/src/packaging/markers.py
++++ b/src/packaging/markers.py
+@@ -749,9 +749,9 @@
+     Work around platform.python_version() returning something that is not PEP 440
+     compliant for non-tagged Python builds.
+     """
+-    if python_full_version.endswith("+"):
+-        return f"{python_full_version}local"
+-    return python_full_version
++    if not python_full_version.endswith("+"):
++        return python_full_version
++    return f"{python_full_version}local"
+ 
+ 
+ def _repair_python_full_version(

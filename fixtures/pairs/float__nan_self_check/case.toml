@@ -1,0 +1,8 @@
+function = "is_nan"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["float('nan')"]
+note = "self-comparison replaced by equality against a fresh NaN"
+
+[strategy]
+x = "st.one_of(st.just(float('nan')), st.floats(allow_nan=False, min_value=-100, max_value=100))"

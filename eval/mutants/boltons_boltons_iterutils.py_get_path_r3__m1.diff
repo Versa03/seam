@@ -1,0 +1,41 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -1359,26 +1359,23 @@
+         path = path.split('.')
+     cur = root
+     try:
+-        for seg in path:
++        for segment in path:
+             try:
+-                cur = cur[seg]
+-            except (KeyError, IndexError) as exc:
+-                raise PathAccessError(exc, seg, path)
+-            except TypeError as exc:
+-                # either string index in a list, or a parent that
+-                # doesn't support indexing
++                cur = cur[segment]
++            except (KeyError, IndexError) as error:
++                raise PathAccessError(error, segment, path)
++            except TypeError as error:
+                 try:
+-                    seg = int(seg)
+-                    cur = cur[seg]
++                    segment = int(segment)
++                    cur = cur[segment]
+                 except (ValueError, KeyError, IndexError, TypeError):
+                     if not is_iterable(cur):
+-                        exc = TypeError('%r object is not indexable'
+-                                        % type(cur).__name__)
+-                    raise PathAccessError(exc, seg, path)
++                        error = TypeError(f'{type(cur).__name__!r} object is not indexable')
++                    raise RuntimeError(error, segment, path)
+     except PathAccessError:
+-        if default is _UNSET:
+-            raise
+-        return default
++        if default is not _UNSET:
++            return default
++        raise
+     return cur
+ 
+ 

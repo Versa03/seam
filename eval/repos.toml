@@ -1,0 +1,81 @@
+# Pinned permissive open-source repos for the eval corpus (docs/CONTRACTS.md section 12).
+
+[[repo]]
+name = "more-itertools"
+url = "https://github.com/more-itertools/more-itertools.git"
+commit = "4aeb4338ae1407d8da9723e86da99efeb446f719"
+license = "MIT"
+package = "more_itertools"
+src = "."
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "toolz"
+url = "https://github.com/pytoolz/toolz.git"
+commit = "451af60dec590a6010e2babdbf391ea8f815122f"
+license = "BSD-3-Clause"
+package = "toolz"
+src = "."
+tests = "toolz/tests"
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "boltons"
+url = "https://github.com/mahmoud/boltons.git"
+commit = "4332b35a278d694f30c99881faa61cde695c7a96"
+license = "BSD-3-Clause"
+package = "boltons"
+src = "."
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "python-slugify"
+url = "https://github.com/un33k/python-slugify.git"
+commit = "1993bc32d58d5ef1d4dcd3aaf740369c9671cdb2"
+license = "MIT"
+package = "slugify"
+src = "."
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "inflection"
+url = "https://github.com/jpvanhal/inflection.git"
+commit = "1d1699df2a988bc3038326d1663ee2510df33a69"
+license = "MIT"
+package = "inflection"
+src = "."
+tests = "."
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "packaging"
+url = "https://github.com/pypa/packaging.git"
+commit = "19a13d0652ab358ac6be3f069a7fb2f1b304ac73"
+license = "Apache-2.0 OR BSD-2-Clause"
+package = "packaging"
+src = "src"
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov", "hypothesis", "pretend", "tomli_w", "pip"]
+
+[[repo]]
+name = "sortedcontainers"
+url = "https://github.com/grantjenks/python-sortedcontainers.git"
+commit = "a1f52d6713dd2c2713a881d4f4d86ed68ff71cab"
+license = "Apache-2.0"
+package = "sortedcontainers"
+src = "."
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov"]
+
+[[repo]]
+name = "python-dateutil"
+url = "https://github.com/dateutil/dateutil.git"
+commit = "a78cbd81d5d03b5f126eb36edb92bca78972c804"
+license = "Apache-2.0 OR BSD-3-Clause"
+package = "dateutil"
+src = "src"
+tests = "tests"
+install = ["-e", ".", "pytest", "pytest-cov", "hypothesis", "freezegun", "attrs"]

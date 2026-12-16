@@ -1,0 +1,9 @@
+function = "bigger"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["float('nan')", "1.0"]
+note = "max rewritten with a comparison; NaN is no longer preserved"
+
+[strategy]
+a = "st.one_of(st.just(float('nan')), st.floats(allow_nan=False, min_value=-100, max_value=100))"
+b = "st.one_of(st.just(float('nan')), st.floats(allow_nan=False, min_value=-100, max_value=100))"

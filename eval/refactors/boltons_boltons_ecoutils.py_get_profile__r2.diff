@@ -1,0 +1,96 @@
+--- a/boltons/ecoutils.py
++++ b/boltons/ecoutils.py
+@@ -307,51 +307,59 @@
+     scrub = kwargs.pop('scrub', False)
+     if kwargs:
+         raise TypeError(f'unexpected keyword arguments: {kwargs.keys()!r}')
+-    ret = {}
+-    # Values masked below are not looked up at all when scrubbing. Skip them.
++
++    profile = {}
++
++    # Values masked below are not looked up at all when scrubbing.
+     if scrub:
+-        ret['username'] = '-'
++        profile['username'] = '-'
+     else:
+         try:
+-            ret['username'] = getpass.getuser()
++            profile['username'] = getpass.getuser()
+         except Exception:
+-            ret['username'] = ''
+-    ret['guid'] = str(INSTANCE_ID)
+-    ret['hostname'] = '-' if scrub else socket.gethostname()
+-    ret['hostfqdn'] = '-' if scrub else socket.getfqdn()
++            profile['username'] = ''
++
++    profile['guid'] = str(INSTANCE_ID)
++    profile['hostname'] = '-' if scrub else socket.gethostname()
++    profile['hostfqdn'] = '-' if scrub else socket.getfqdn()
++
+     uname = platform.uname()
+-    ret['uname'] = {'system': uname[0],
+-                    'node': uname[1],
+-                    'release': uname[2],  # linux: distro name
+-                    'version': uname[3],  # linux: kernel version
+-                    'machine': uname[4],
+-                    'processor': uname[5]}
++    profile['uname'] = {
++        'system': uname[0],
++        'node': uname[1],
++        'release': uname[2],  # linux: distro name
++        'version': uname[3],  # linux: kernel version
++        'machine': uname[4],
++        'processor': uname[5],
++    }
++
+     try:
+         # TODO: removed in 3.7, replaced with freedesktop_os_release in 3.10
+-        linux_dist = platform.linux_distribution()  
++        linux_dist = platform.linux_distribution()
+     except Exception:
+         linux_dist = ('', '', '')
+-    ret['linux_dist_name'] = linux_dist[0]
+-    ret['linux_dist_version'] = linux_dist[1]
+-    ret['cpu_count'] = CPU_COUNT
+-
+-    ret['fs_encoding'] = sys.getfilesystemencoding()
+-    ret['ulimit_soft'] = RLIMIT_FDS_SOFT
+-    ret['ulimit_hard'] = RLIMIT_FDS_HARD
+-    ret['cwd'] = '-' if scrub else os.getcwd()
+-    ret['umask'] = oct(os.umask(os.umask(2))).rjust(3, '0')
+-
+-    ret['python'] = get_python_info()
+-    ret.update(START_TIME_INFO)
+-    ret['_eco_version'] = ECO_VERSION
++
++    profile['linux_dist_name'] = linux_dist[0]
++    profile['linux_dist_version'] = linux_dist[1]
++    profile['cpu_count'] = CPU_COUNT
++
++    profile['fs_encoding'] = sys.getfilesystemencoding()
++    profile['ulimit_soft'] = RLIMIT_FDS_SOFT
++    profile['ulimit_hard'] = RLIMIT_FDS_HARD
++    profile['cwd'] = '-' if scrub else os.getcwd()
++    profile['umask'] = oct(os.umask(os.umask(2))).rjust(3, '0')
++
++    profile['python'] = get_python_info()
++    profile.update(START_TIME_INFO)
++    profile['_eco_version'] = ECO_VERSION
+ 
+     if scrub:
+-        # mask identifiable information
+-        ret['python']['bin'] = '-'
+-        ret['python']['argv'] = '-'
+-        ret['uname']['node'] = '-'
+-
+-    return ret
++        # Mask identifiable information.
++        profile['python']['bin'] = '-'
++        profile['python']['argv'] = '-'
++        profile['uname']['node'] = '-'
++
++    return profile
+ 
+ 
+ def dumps(val, indent):

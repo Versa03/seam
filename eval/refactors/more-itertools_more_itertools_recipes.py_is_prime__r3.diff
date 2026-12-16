@@ -1,0 +1,26 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1263,14 +1263,21 @@
+     if n < 17:
+         return n in {2, 3, 5, 7, 11, 13}
+ 
+-    if not (n & 1 and n % 3 and n % 5 and n % 7 and n % 11 and n % 13):
++    if (
++        not (n & 1)
++        or not (n % 3)
++        or not (n % 5)
++        or not (n % 7)
++        or not (n % 11)
++        or not (n % 13)
++    ):
+         return False
+ 
+     for limit, bases in _perfect_tests:
+         if n < limit:
+             break
+     else:
+-        bases = (_private_randrange(2, n - 1) for i in range(64))
++        bases = (_private_randrange(2, n - 1) for _ in range(64))
+ 
+     return all(_strong_probable_prime(n, base) for base in bases)
+ 

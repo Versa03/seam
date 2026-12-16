@@ -1,0 +1,4 @@
+function = "hash_string"
+expect = "UNVERIFIABLE"
+reason = "nondeterministic"
+note = "returns the salted hash of the string"

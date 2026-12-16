@@ -1,0 +1,28 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1514,18 +1514,14 @@
+ 
+ 
+ def _windowed_running_max(iterator, maxlen):
+-    # Monotonically decreasing subsequence of potential maximums,
+-    # ordered by arrival time, with the window maximum at s[0]
+-    # and the newest value at s[-1].
+-    s = deque()
+-
++    candidates = deque()
+     for index, value in enumerate(iterator):
+-        if s and s[0][0] == index - maxlen:
+-            s.popleft()
+-        while s and value > s[-1][1]:
+-            s.pop()
+-        s.append((index, value))
+-        yield s[0][1]
++        if candidates and candidates[0][0] == index - maxlen:
++            candidates.popleft()
++        while candidates and value >= candidates[-1][1]:
++            candidates.pop()
++        candidates.append((index, value))
++        yield candidates[0][1]
+ 
+ 
+ def running_max(iterable, *, maxlen=None):

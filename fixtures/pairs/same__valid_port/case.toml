@@ -1,0 +1,4 @@
+function = "valid_port"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "formats the port with string concatenation"

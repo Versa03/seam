@@ -1,0 +1,36 @@
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -1138,27 +1138,13 @@
+         return new_version
+ 
+ 
+-def _parse_letter_version(
+-    letter: str | None, number: str | bytes | SupportsInt | None
+-) -> tuple[str, int] | None:
++def _parse_letter_version(letter: str | None, number: str | bytes | SupportsInt | None) -> tuple[str, int] | None:
++    if number:
++        return ('post', int(number))
+     if letter:
+-        # We normalize any letters to their lower case form
+-        letter = letter.lower()
+-
+-        # We consider some words to be alternate spellings of other words and
+-        # in those cases we want to normalize the spellings to our preferred
+-        # spelling.
+-        letter = _LETTER_NORMALIZATION.get(letter, letter)
+-
+-        # We consider there to be an implicit 0 in a pre-release if there is
+-        # not a numeral associated with it.
+-        return letter, int(number or 0)
+-
+-    if number:
+-        # We assume if we are given a number, but we are not given a letter
+-        # then this is using the implicit post release syntax (e.g. 1.0-1)
+-        return "post", int(number)
+-
++        lowered_letter = letter.lower()
++        normalized_letter = _LETTER_NORMALIZATION.get(lowered_letter, lowered_letter)
++        return (normalized_letter, int(number or 0))
+     return None
+ 
+ 

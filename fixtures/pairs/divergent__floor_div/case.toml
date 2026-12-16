@@ -1,0 +1,9 @@
+function = "quotient"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["5", "2"]
+note = "integer division replaced by true division"
+
+[strategy]
+a = "st.integers(min_value=-100, max_value=100)"
+b = "st.integers(min_value=-100, max_value=100)"

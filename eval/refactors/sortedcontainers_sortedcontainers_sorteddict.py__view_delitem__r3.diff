@@ -1,0 +1,28 @@
+--- a/sortedcontainers/sorteddict.py
++++ b/sortedcontainers/sorteddict.py
+@@ -641,17 +641,18 @@
+     :raises IndexError: if index out of range
+ 
+     """
+-    _mapping = self._mapping
+-    _list = _mapping._list
++    mapping = self._mapping
++    sorted_list = mapping._list
+     dict_delitem = dict.__delitem__
++
+     if isinstance(index, slice):
+-        keys = _list[index]
+-        del _list[index]
++        keys = sorted_list[index]
++        del sorted_list[index]
+         for key in keys:
+-            dict_delitem(_mapping, key)
++            dict_delitem(mapping, key)
+     else:
+-        key = _list.pop(index)
+-        dict_delitem(_mapping, key)
++        key = sorted_list.pop(index)
++        dict_delitem(mapping, key)
+ 
+ 
+ class SortedKeysView(KeysView, Sequence):

@@ -1,0 +1,3 @@
+function = "add_one"
+expect = "SKIPPED"
+note = "only the docstring wording differs"

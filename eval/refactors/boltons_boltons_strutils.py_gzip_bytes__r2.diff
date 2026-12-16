@@ -1,0 +1,15 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -658,9 +658,9 @@
+     it's not really a competitor in compression, at any level.
+     """
+     out = StringIO()
+-    f = GzipFile(fileobj=out, mode='wb', compresslevel=level)
+-    f.write(bytestring)
+-    f.close()
++    gzip_file = GzipFile(fileobj=out, mode="wb", compresslevel=level)
++    gzip_file.write(bytestring)
++    gzip_file.close()
+     return out.getvalue()
+ 
+ 

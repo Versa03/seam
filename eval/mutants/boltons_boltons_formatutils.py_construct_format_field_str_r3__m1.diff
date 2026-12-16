@@ -1,0 +1,23 @@
+--- a/boltons/formatutils.py
++++ b/boltons/formatutils.py
+@@ -85,15 +85,13 @@
+     conversion character (``fname``, ``fspec``, ``conv``). See Python
+     String Formatting for more info.
+     """
+-    if fname is None:
+-        return ''
+-    ret = '{' + fname
++    field = '{' + fname
+     if conv:
+-        ret += '!' + conv
++        field += '!' + conv
+     if fspec:
+-        ret += ':' + fspec
+-    ret += '}'
+-    return ret
++        field += ':' + fspec
++    field += '}'
++    return field
+ 
+ 
+ def split_format_str(fstr):

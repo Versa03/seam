@@ -1,0 +1,40 @@
+--- a/boltons/timeutils.py
++++ b/boltons/timeutils.py
+@@ -232,20 +232,26 @@
+ 
+     """
+     if other is None:
+-        if d.tzinfo is None:
+-            other = datetime.now(timezone.utc).replace(tzinfo=None)
+-        else:
+-            other = datetime.now(d.tzinfo)
++        other = (
++            datetime.now(timezone.utc).replace(tzinfo=None)
++            if d.tzinfo is None
++            else datetime.now(d.tzinfo)
++        )
++
+     diff = other - d
++    abs_diff = abs(diff)
++    bound_index = bisect.bisect(_BOUND_DELTAS, abs_diff) - 1
++    _, unit, unit_name = _BOUNDS[bound_index]
++
+     diff_seconds = timedelta.total_seconds(diff)
+-    abs_diff = abs(diff)
+-    b_idx = bisect.bisect(_BOUND_DELTAS, abs_diff) - 1
+-    bbound, bunit, bname = _BOUNDS[b_idx]
+-    f_diff = diff_seconds / timedelta.total_seconds(bunit)
+-    rounded_diff = round(f_diff, ndigits)
++    rounded_diff = round(
++        diff_seconds / timedelta.total_seconds(unit),
++        ndigits,
++    )
++
+     if cardinalize:
+-        return rounded_diff, _cardinalize_time_unit(bname, abs(rounded_diff))
+-    return rounded_diff, bname
++        return rounded_diff, _cardinalize_time_unit(unit_name, abs(rounded_diff))
++    return rounded_diff, unit_name
+ 
+ 
+ def relative_time(d, other=None, ndigits=0):

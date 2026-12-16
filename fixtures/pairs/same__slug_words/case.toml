@@ -1,0 +1,4 @@
+function = "slug_words"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the empty check and joins with a comprehension"

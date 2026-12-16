@@ -1,0 +1,17 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -192,10 +192,10 @@
+     >>> assoc({'x': 1}, 'y', 3)   # doctest: +SKIP
+     {'x': 1, 'y': 3}
+     """
+-    d2 = factory()
+-    d2.update(d)
+-    d2[key] = value
+-    return d2
++    result = factory()
++    result.update(d)
++    result[key] = value
++    return result
+ 
+ 
+ def dissoc(d, *keys, **kwargs):

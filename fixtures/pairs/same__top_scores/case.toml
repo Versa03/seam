@@ -1,0 +1,4 @@
+function = "top_scores"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the count guard with a strict bound"

@@ -1,0 +1,4 @@
+function = "sorted_by_len"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "spells the sort key as a lambda"

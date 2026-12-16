@@ -1,0 +1,4 @@
+function = "random_value"
+expect = "UNVERIFIABLE"
+reason = "time_or_random"
+note = "adds the input to a random float"

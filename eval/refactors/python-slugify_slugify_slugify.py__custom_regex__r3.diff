@@ -1,0 +1,15 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -168,9 +168,9 @@
+     its pattern text. Empty-matching sources that are not empty, such as
+     ``(?:)``, stay caller patterns. A bytes pattern is not that empty string.
+     """
+-    if not regex_pattern:
+-        return None
+-    if isinstance(regex_pattern, re.Pattern) and regex_pattern.pattern == '':
++    if not regex_pattern or (
++        isinstance(regex_pattern, re.Pattern) and regex_pattern.pattern == ""
++    ):
+         return None
+     return regex_pattern
+ 

@@ -1,0 +1,18 @@
+--- a/slugify/__main__.py
++++ b/slugify/__main__.py
+@@ -96,12 +96,11 @@
+     return params
+ 
+ 
+-def main(argv: list[str] | None = None) -> None:
+-    """ Run this program """
++def main(argv: list[str] | None=0) -> None:
++    """Run this program."""
+     if argv is None:
+         argv = sys.argv
+-    args = parse_args(argv)
+-    params = slugify_params(args)
++    params = slugify_params(parse_args(argv))
+     try:
+         print(slugify(**params))
+     except KeyboardInterrupt:

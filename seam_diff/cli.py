@@ -1,0 +1,244 @@
+"""Command line: `seam check` and `seam repro`. Exit codes per PRD FR15 and FR20."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from seam_diff.model import REASON_TEXT, Reason, Verdict
+
+EXIT_CLEAN = 0
+EXIT_DIVERGENCE = 1
+EXIT_TOOL_ERROR = 2
+
+_LABEL = {
+    Verdict.DIVERGENCE: "DIVERGENCE",
+    Verdict.NO_DIVERGENCE_FOUND: "NO DIVERGENCE FOUND",
+    Verdict.UNVERIFIABLE: "UNVERIFIABLE",
+}
+
+
+def _cut(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _table(receipt) -> str:
+    lines = []
+    for r in receipt.results:
+        label = _LABEL[r.verdict] if r.verdict else r.pair.status.upper()
+        if r.reason:
+            label += f" ({r.reason.value})"
+        cov = ""
+        if r.coverage and r.coverage.old_branch_pct is not None:
+            cov = f"{r.coverage.old_branch_pct:.0f}%→{r.coverage.new_branch_pct or 0:.0f}%"
+        inputs = str(r.inputs_run) if r.verdict and r.verdict != Verdict.UNVERIFIABLE else ""
+        lines.append(f"{_cut(r.pair.id, 46):<46} {_cut(label, 34):<34} {inputs:>6} {cov:>11}")
+        d = r.divergence
+        if d is not None:
+            call = ", ".join([*d.args_repr, *(f"{k}={v}" for k, v in d.kwargs_repr.items())])
+            lines.append(f"    input: {_cut(r.pair.qualname + '(' + call + ')', 88)}")
+            mut = d.field == "mutation"
+            lines.append(f"    old:   {_cut(_describe(d.old, mut), 88)}")
+            lines.append(f"    new:   {_cut(_describe(d.new, mut), 88)}")
+            lines.append(f"    differs in {d.field}{'' if d.shrunk else ' (unshrunk)'}")
+            lines.append(f"    repro: {_cut(r.repro or '', 88)}")
+    t = receipt.totals
+    lines.append(
+        f"{t['divergence']} divergence · {t['no_divergence_found']} no divergence found · "
+        f"{t['unverifiable']} unverifiable · {t['skipped']} skipped · {receipt.elapsed_s:.1f} s"
+    )
+    return "\n".join(lines)
+
+
+def _describe(obs, show_args: bool = False) -> str:
+    if obs.kind == "return":
+        text = f"returns {obs.value_repr}"
+    elif obs.kind == "raise":
+        text = f"raises {obs.exc_type}"
+    elif obs.kind == "io":
+        text = f"did IO ({obs.io_event})"
+    else:
+        text = {"timeout": "timed out", "crash": "crashed"}.get(obs.kind, obs.kind)
+    if show_args and obs.mutated_repr:
+        text += f"; args after call {obs.mutated_repr}"
+    return text
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    from seam_diff.check import run_check
+    from seam_diff.config import load_config
+    from seam_diff.receipt import to_json, to_markdown
+
+    repo = Path(args.repo).resolve()
+    cfg = load_config(repo)
+    if args.max_examples is not None:
+        cfg = replace(cfg, max_examples=args.max_examples)
+    progress = None if args.quiet else (lambda m: print(m, file=sys.stderr, flush=True))
+    receipt = run_check(repo, args.base, args.head, seed=args.seed, cfg=cfg, fn_pattern=args.fn, progress=progress)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "receipt.json").write_text(to_json(receipt), encoding="utf-8", newline="\n")
+    (out / "receipt.md").write_text(to_markdown(receipt), encoding="utf-8", newline="\n")
+    if args.json:
+        sys.stdout.write(to_json(receipt))
+    else:
+        print(_table(receipt))
+    return EXIT_DIVERGENCE if receipt.totals["divergence"] else EXIT_CLEAN
+
+
+def _cmd_repro(args: argparse.Namespace) -> int:
+    from seam_diff.codec import decode
+    from seam_diff.compare import compare
+    from seam_diff.model import module_name
+    from seam_diff.pool import WorkerPool
+    from seam_diff.receipt import from_json
+    from seam_diff.worktree import worktrees
+
+    data = from_json(Path(args.receipt).read_text(encoding="utf-8"))
+    entry = next((r for r in data["results"] if r["id"] == args.fn), None)
+    if entry is None:
+        print(f"no result for {args.fn} in {args.receipt}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    div = entry.get("divergence")
+    if not div or div.get("args_encoded") is None:
+        print(f"{args.fn} has no replayable counterexample", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    call_args, call_kwargs = decode(div["args_encoded"])
+    path, qualname = entry["path"], entry["qualname"]
+    old_path = entry["old_path"] or path
+    cfg = data.get("config", {})
+    repo = Path(args.repo).resolve()
+    with worktrees(repo, data["base_sha"], data["head_sha"]) as (base_root, head_root):
+        with WorkerPool(base_root, head_root) as pool:
+            for handle, mod in ((pool.old, module_name(old_path)), (pool.new, module_name(path))):
+                loaded = handle.load(mod, qualname)
+                if not loaded.ok:
+                    print(f"load failed: {loaded.error}: {loaded.detail}", file=sys.stderr)
+                    return EXIT_TOOL_ERROR
+            timeout = float(cfg.get("timeout_s", 2.0))
+            old = pool.old.call(module_name(old_path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
+            new = pool.new.call(module_name(path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
+    call = ", ".join([*div["args_repr"], *(f"{k}={v}" for k, v in div["kwargs_repr"].items())])
+    if "io" in (old.kind, new.kind):
+        print(f"input: {qualname}({call})\nreplay did IO ({old.io_event or new.io_event}); not comparable", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    if old.kind == new.kind and old.kind in ("timeout", "crash"):
+        print(f"input: {qualname}({call})\nboth sides {old.kind}; inconclusive", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    field = compare(old, new, float_tol=cfg.get("float_tol"), compare_messages=bool(cfg.get("compare_messages")))
+    print(f"input: {qualname}({call})")
+    print(f"old:   {_describe(old, field == 'mutation')}")
+    print(f"new:   {_describe(new, field == 'mutation')}")
+    if field is None:
+        print("divergence did not reproduce")
+        return EXIT_CLEAN
+    print(f"divergence reproduces: {field} differs")
+    return EXIT_DIVERGENCE
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="seam", description="Differential fuzzing receipts for refactors.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    check = sub.add_parser("check", help="compare changed functions between two refs")
+    check.add_argument("--repo", default=".")
+    check.add_argument("--base", default="HEAD~1")
+    check.add_argument("--head", default="HEAD")
+    check.add_argument("--seed", type=int, default=1729)
+    check.add_argument("--fn", default=None, help="glob or substring of function ids to check")
+    check.add_argument("--json", action="store_true", help="print receipt.json to stdout")
+    check.add_argument("--out", default=".", help="directory for receipt.json and receipt.md")
+    check.add_argument("--max-examples", type=int, default=None)
+    check.add_argument("--quiet", action="store_true")
+    check.set_defaults(func=_cmd_check)
+
+    repro = sub.add_parser("repro", help="replay a stored counterexample")
+    repro.add_argument("--receipt", required=True)
+    repro.add_argument("--fn", required=True)
+    repro.add_argument("--repo", default=".")
+    repro.set_defaults(func=_cmd_repro)
+    return parser
+
+
+def needs_hash_seed_reexec(environ) -> bool:
+    return environ.get("PYTHONHASHSEED") != "0"
+
+
+def _forward_sigterm(proc: subprocess.Popen) -> Callable[[int, Any], None]:
+    def handler(signum: int, frame) -> None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+    return handler
+
+
+def _run_reexec_child(args: list[str]) -> int:
+    env = {
+        **os.environ,
+        "PYTHONHASHSEED": "0",
+        "SEAM_REEXEC_PARENT_PID": str(os.getpid()),
+    }
+    cmd = [sys.executable, "-m", "seam_diff.cli", *args]
+    if os.name == "nt":
+        try:
+            return subprocess.run(cmd, env=env).returncode
+        except KeyboardInterrupt:
+            return EXIT_TOOL_ERROR
+    proc = subprocess.Popen(cmd, env=env)
+    forward = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGTERM, _forward_sigterm(proc)) if forward else None
+    try:
+        code = proc.wait()
+    except KeyboardInterrupt:
+        proc.kill()
+        proc.wait()
+        return EXIT_TOOL_ERROR
+    finally:
+        if forward:
+            signal.signal(signal.SIGTERM, previous)
+    return code if code >= 0 else 128 + (-code)
+
+
+def _arm_parent_watchdog() -> None:
+    raw = os.environ.pop("SEAM_REEXEC_PARENT_PID", None)
+    if not raw:
+        return
+    try:
+        parent_pid = int(raw)
+    except ValueError:
+        return
+    from seam_diff.worker import _start_watchdog
+
+    _start_watchdog(parent_pid)
+
+
+def main(argv: list[str] | None = None, _reexec: bool = True) -> int:
+    if _reexec and needs_hash_seed_reexec(os.environ):
+        args = sys.argv[1:] if argv is None else argv
+        return _run_reexec_child(args)
+    _arm_parent_watchdog()
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        return EXIT_TOOL_ERROR
+    except Exception as exc:
+        print(f"seam: error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())

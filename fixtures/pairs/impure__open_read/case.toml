@@ -1,0 +1,4 @@
+function = "read_text"
+expect = "UNVERIFIABLE"
+reason = "io_static"
+note = "reads a named file instead of using a with block"

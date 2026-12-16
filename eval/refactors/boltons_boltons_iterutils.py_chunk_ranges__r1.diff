@@ -1,0 +1,33 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -395,21 +395,20 @@
+         overlap_size, 'overlap_size', strictly_positive=False)
+ 
+     input_stop = input_offset + input_size
++    step = chunk_size - overlap_size
+ 
+     if align:
+-        initial_chunk_len = chunk_size - \
+-            input_offset % (chunk_size - overlap_size)
++        initial_chunk_len = chunk_size - input_offset % step
+         if initial_chunk_len != overlap_size:
+-            yield (input_offset, min(input_offset + initial_chunk_len, input_stop))
++            yield input_offset, min(input_offset + initial_chunk_len, input_stop)
+             if input_offset + initial_chunk_len >= input_stop:
+                 return
+-            input_offset = input_offset + initial_chunk_len - overlap_size
+-
+-    for i in range(input_offset, input_stop, chunk_size - overlap_size):
+-        yield (i, min(i + chunk_size, input_stop))
+-
+-        if i + chunk_size >= input_stop:
+-            return
++            input_offset += initial_chunk_len - overlap_size
++
++    for start in range(input_offset, input_stop, step):
++        yield start, min(start + chunk_size, input_stop)
++        if start + chunk_size >= input_stop:
++            break
+ 
+ 
+ def pairwise(src, end=_UNSET):

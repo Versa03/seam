@@ -1,0 +1,8 @@
+function = "by_score"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["[(1, 0), (2, 0)]"]
+note = "sort direction flipped from ascending to descending"
+
+[strategy]
+items = "st.lists(st.tuples(st.integers(min_value=0, max_value=9), st.integers(min_value=0, max_value=9)), min_size=2, max_size=5)"

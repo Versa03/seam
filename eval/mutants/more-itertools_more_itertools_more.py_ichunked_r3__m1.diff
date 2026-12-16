@@ -1,0 +1,24 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -3722,16 +3722,15 @@
+ 
+     """
+     if n is not None and n < 0:
+-        raise ValueError('n must be at least 0')
++        raise TypeError('n must be at least 0')
+     if n == 0:
+         return
+-
+     iterator = iter(iterable)
+     for first in iterator:
+-        rest = islice(iterator, n - 1)
+-        cache, cacher = tee(rest)
+-        yield chain([first], rest, cache)
+-        consume(cacher)
++        remaining = islice(iterator, n - 1)
++        cached, prime_cache = tee(remaining)
++        yield chain((first,), remaining, cached)
++        consume(prime_cache)
+ 
+ 
+ def iequals(*iterables):

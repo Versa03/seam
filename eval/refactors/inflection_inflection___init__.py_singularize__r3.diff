@@ -1,0 +1,17 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -331,12 +331,13 @@
+ 
+     """
+     for inflection in UNCOUNTABLES:
+-        if re.search(r'(?i)\b(%s)\Z' % inflection, word):
++        if re.search(rf"(?i)\b({re.escape(inflection)})\Z", word):
+             return word
+ 
+     for rule, replacement in SINGULARS:
+         if re.search(rule, word):
+             return re.sub(rule, replacement, word)
++
+     return word
+ 
+ 

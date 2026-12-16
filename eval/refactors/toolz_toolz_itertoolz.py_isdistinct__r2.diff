@@ -1,0 +1,27 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -297,16 +297,15 @@
+     >>> isdistinct("World")
+     True
+     """
+-    if iter(seq) is seq:
+-        seen = set()
+-        seen_add = seen.add
+-        for item in seq:
+-            if item in seen:
+-                return False
+-            seen_add(item)
+-        return True
+-    else:
++    if iter(seq) is not seq:
+         return len(seq) == len(set(seq))
++
++    seen = set()
++    for item in seq:
++        if item in seen:
++            return False
++        seen.add(item)
++    return True
+ 
+ 
+ def take(n, seq):

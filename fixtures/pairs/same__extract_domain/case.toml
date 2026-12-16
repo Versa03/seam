@@ -1,0 +1,7 @@
+function = "extract_domain"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "splits the address once instead of partitioning"
+
+[strategy]
+email = "st.one_of(st.text(alphabet='a@ß .', max_size=12), st.just('a@ß'))"

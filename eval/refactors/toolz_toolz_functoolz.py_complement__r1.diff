@@ -1,0 +1,11 @@
+--- a/toolz/functoolz.py
++++ b/toolz/functoolz.py
+@@ -722,7 +722,7 @@
+ 
+ 
+ def complement(func):
+-    """ Convert a predicate function to its logical complement.
++    """Convert a predicate function to its logical complement.
+ 
+     In other words, return a function that, for inputs that normally
+     yield True, yields False, and vice-versa.

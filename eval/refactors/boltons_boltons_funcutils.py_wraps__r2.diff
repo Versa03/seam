@@ -1,0 +1,19 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -489,8 +489,14 @@
+         >>> example.__doc__
+         'docstring'
+     """
+-    return partial(update_wrapper, func=func, build_from=None,
+-                   injected=injected, expected=expected, **kw)
++    return functools.partial(
++        update_wrapper,
++        func=func,
++        build_from=None,
++        injected=injected,
++        expected=expected,
++        **kw,
++    )
+ 
+ 
+ def update_wrapper(wrapper, func, injected=None, expected=None, build_from=None, **kw):

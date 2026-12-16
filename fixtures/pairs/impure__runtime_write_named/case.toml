@@ -1,0 +1,5 @@
+function = "write_named"
+expect = "UNVERIFIABLE"
+reason = "io_observed"
+pure = true
+note = "listed pure but writes a run-time named file"

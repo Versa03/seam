@@ -1,0 +1,29 @@
+--- a/boltons/tbutils.py
++++ b/boltons/tbutils.py
+@@ -589,7 +589,7 @@
+     stype = etype.__name__
+     smod = etype.__module__
+     if smod not in ("__main__", "builtins", "exceptions"):
+-        stype = smod + '.' + stype
++        stype = f"{smod}.{stype}"
+ 
+     if not issubclass(etype, SyntaxError):
+         return [_format_final_exc_line(stype, value)]
+@@ -602,13 +602,13 @@
+     badline = value.text
+     offset = value.offset
+     if badline is not None:
+-        lines.append('    %s\n' % badline.strip())
++        lines.append(f'    {badline.strip()}\n')
+         if offset is not None:
+             caretspace = badline.rstrip('\n')[:offset].lstrip()
+-            # non-space whitespace (likes tabs) must be kept for alignment
+-            caretspace = ((c.isspace() and c or ' ') for c in caretspace)
++            # non-space whitespace (like tabs) must be kept for alignment
++            caretspace = ((c if c.isspace() else ' ') for c in caretspace)
+             # only three spaces to account for offset1 == pos 0
+-            lines.append('   %s^\n' % ''.join(caretspace))
++            lines.append('   ' + ''.join(caretspace) + '^\n')
+     msg = value.msg or "<no detail available>"
+     lines.append(f"{stype}: {msg}\n")
+     return lines

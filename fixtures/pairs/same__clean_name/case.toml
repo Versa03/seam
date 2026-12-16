@@ -1,0 +1,6 @@
+function = "clean_name"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "inlines the stripped value in the guard and return"
+[strategy]
+s = "st.text(alphabet='ab ', max_size=12)"

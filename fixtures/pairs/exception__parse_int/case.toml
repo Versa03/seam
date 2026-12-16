@@ -1,0 +1,8 @@
+function = "parse"
+expect = "DIVERGENCE"
+field = "kind"
+witness = ["'x'"]
+note = "invalid input returns a sentinel instead of raising ValueError"
+
+[strategy]
+s = "st.text(alphabet='012x -', max_size=6)"

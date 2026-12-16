@@ -1,0 +1,736 @@
+{
+  "schema": "synth-bench/v1",
+  "timestamp": "2026-12-16T11:05:47Z",
+  "repo_head_sha": "f27ef598667b8d6a076e36c687b6e0254368a2ed",
+  "model_requested": "auto",
+  "functions_dir": "bench/synth/functions",
+  "bench_base_sha": "9bbfbee728c01293d820821ef6c1da524648645d",
+  "bench_head_sha": "af499aea8501faa93cc727d155b1166722fea02c",
+  "summary": {
+    "functions": 30,
+    "valid": 30,
+    "valid_rate": 1.0,
+    "p50_elapsed_s": 4.5,
+    "p95_elapsed_s": 10.01600000000326,
+    "p50_call_latency_s": 1.5969747000199277,
+    "rounds_histogram": {
+      "0": 7,
+      "1": 8,
+      "2": 1,
+      "3": 14,
+      "failed": 0
+    },
+    "models": [
+      "deepseek-v4p1-flash-1214",
+      "deepseek-v4p1-flash-1214-ultrafast",
+      "glm-5p3"
+    ],
+    "exit_check": "PASS"
+  },
+  "records": [
+    {
+      "name": "slug_words",
+      "id": "bm/f01_slug_words.py::slug_words",
+      "path": "bm/f01_slug_words.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 100.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        1.7620128999988083
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "text=st.text(alphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_!,.', min_size=0, max_size=40)",
+      "cache_hit": false,
+      "elapsed_s": 2.25,
+      "error": null
+    },
+    {
+      "name": "parse_kv_pair",
+      "id": "bm/f02_parse_kv_pair.py::parse_kv_pair",
+      "path": "bm/f02_parse_kv_pair.py",
+      "valid": true,
+      "rejection_rate": 0.025,
+      "branch_pct": 100.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        2.1266989999858197
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214"
+      ],
+      "expr": "line=st.one_of(st.builds(lambda k, v: f'{k}={v}', st.text(alphabet='abcXYZ_ ', min_size=1, max_size=10).filter(lambda s: s.strip()), st.text(alphabet='abcXYZ_ ', max_size=10)), st.sampled_from(['a=b', ' key = value ', 'k=', '=v', 'a=b=c', 'noequals', ' = ', 'x=1=2']))",
+      "cache_hit": false,
+      "elapsed_s": 2.3280000000086147,
+      "error": null
+    },
+    {
+      "name": "snake_to_title",
+      "id": "bm/f03_snake_to_title.py::snake_to_title",
+      "path": "bm/f03_snake_to_title.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 100.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        2.5013913000002503
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214"
+      ],
+      "expr": "name=st.one_of(st.from_regex(r'[a-z][a-z0-9]{0,9}([_-][a-z][a-z0-9]{0,9}){0,3}', fullmatch=True), st.sampled_from(['', '_', '__', 'http_status', 'HTTP-Status', 'a_b-c', 'x', 'foo__bar', 'A_B', '123_abc', 'a-b-c-d']))",
+      "cache_hit": false,
+      "elapsed_s": 2.8440000000118744,
+      "error": null
+    },
+    {
+      "name": "strip_comment_lines",
+      "id": "bm/f04_strip_comment_lines.py::strip_comment_lines",
+      "path": "bm/f04_strip_comment_lines.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 87.5,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.3831397000176366,
+        1.8797362999757752
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "text=st.lists(st.one_of(st.text(alphabet='abcXYZ0123 _=()', min_size=0, max_size=20), st.text(alphabet='abcXYZ0123 _=()', min_size=0, max_size=20).map(lambda s: s + ' # comment'), st.text(alphabet='abcXYZ0123 _=()', min_size=0, max_size=20).map(lambda s: '#' + s), st.just(''), st.just('   ')), min_size=0, max_size=8).map(lambda ls: '\\n'.join(ls))",
+      "cache_hit": false,
+      "elapsed_s": 3.812000000005355,
+      "error": null
+    },
+    {
+      "name": "parse_iso_date",
+      "id": "bm/f05_parse_iso_date.py::parse_iso_date",
+      "path": "bm/f05_parse_iso_date.py",
+      "valid": true,
+      "rejection_rate": 0.075,
+      "branch_pct": 92.85714285714286,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        2.800288200000068,
+        1.4839246000046842
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "text=st.one_of(st.dates().map(lambda d: d.isoformat()), st.sampled_from(['2024-02-29', '2023-02-29', '2024-13-01', '2024-00-10', '2024-01-32', '2024-1-01', '2024-01-1', '2024-01', '2024-01-01-01', 'abcd-01-01', '0000-01-01', '2024-04-31', '2024-01-00', '2024-01-01x', '2024-01-0a', '2024-01-01 ']))",
+      "cache_hit": false,
+      "elapsed_s": 4.6560000000172295,
+      "error": null
+    },
+    {
+      "name": "initials_of",
+      "id": "bm/f06_initials_of.py::initials_of",
+      "path": "bm/f06_initials_of.py",
+      "valid": true,
+      "rejection_rate": 0.265,
+      "branch_pct": 91.66666666666667,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.6449215000029653,
+        2.2355909000034444
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "full_name=st.one_of(st.lists(st.text(alphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', min_size=1, max_size=8), min_size=1, max_size=6).map(lambda ws: ' '.join(ws)), st.text(alphabet='0123456789 .,-_!?', min_size=1, max_size=20), st.text(alphabet='abcXYZ ', min_size=1, max_size=20).map(lambda s: s + ' 123'), st.just(''), st.just('   '), st.just('123 456'), st.just('a b c d e f'))",
+      "cache_hit": false,
+      "elapsed_s": 4.312999999994645,
+      "error": null
+    },
+    {
+      "name": "validate_username",
+      "id": "bm/f07_validate_username.py::validate_username",
+      "path": "bm/f07_validate_username.py",
+      "valid": true,
+      "rejection_rate": 0.035,
+      "branch_pct": 90.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        1.8699036000180058
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "name=st.one_of(st.text(alphabet='abcdefghijklmnopqrstuvwxyz', min_size=1, max_size=1).flatmap(lambda c: st.text(alphabet='abcdefghijklmnopqrstuvwxyz0123456789_', min_size=2, max_size=15).map(lambda s: c + s)), st.sampled_from(['ab', 'a' * 17, 'Abc', '1abc', 'abc-def', 'abc def', 'abc!', 'a_b', 'z9_', 'a' * 16]))",
+      "cache_hit": false,
+      "elapsed_s": 2.10999999998603,
+      "error": null
+    },
+    {
+      "name": "mask_email",
+      "id": "bm/f08_mask_email.py::mask_email",
+      "path": "bm/f08_mask_email.py",
+      "valid": true,
+      "rejection_rate": 0.11,
+      "branch_pct": 100.0,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.6724475999944843,
+        1.8149581000034232
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "address=st.one_of(st.builds(lambda l, d: l + '@' + d, st.text(alphabet='abcdefghijklmnopqrstuvwxyz0123456789._-', min_size=1, max_size=12), st.builds(lambda a, b: a + '.' + b, st.text(alphabet='abcdefghijklmnopqrstuvwxyz', min_size=1, max_size=8), st.text(alphabet='abcdefghijklmnopqrstuvwxyz', min_size=1, max_size=8))), st.sampled_from(['@example.com', 'ada@', 'ada@example', 'ada@.com', 'ada@com.', 'ada @example.com', 'ada@@example.com', 'ada@exa mple.com', 'ada@example.com@x', '']), st.integers(0, 10), st.none())",
+      "cache_hit": false,
+      "elapsed_s": 3.875,
+      "error": null
+    },
+    {
+      "name": "clamp_percent",
+      "id": "bm/f09_clamp_percent.py::clamp_percent",
+      "path": "bm/f09_clamp_percent.py",
+      "valid": true,
+      "rejection_rate": 0.005,
+      "branch_pct": 100.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        1.979638500022702
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "value=st.one_of(st.integers(-50, 150), st.floats(-50, 150, allow_nan=False, allow_infinity=False)), low=st.integers(-20, 60), high=st.integers(40, 120)",
+      "cache_hit": false,
+      "elapsed_s": 2.1710000000020955,
+      "error": null
+    },
+    {
+      "name": "round_to_step",
+      "id": "bm/f10_round_to_step.py::round_to_step",
+      "path": "bm/f10_round_to_step.py",
+      "valid": true,
+      "rejection_rate": 0.375,
+      "branch_pct": 100.0,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.6089610999915749,
+        1.6646470999985468
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "value=st.one_of(st.integers(-1000, 1000), st.floats(-1000, 1000, allow_nan=False, allow_infinity=False)), step=st.one_of(st.integers(1, 100), st.floats(0.01, 100, allow_nan=False, allow_infinity=False), st.just(0), st.just(-1), st.just(-0.5))",
+      "cache_hit": false,
+      "elapsed_s": 3.7030000000086147,
+      "error": null
+    },
+    {
+      "name": "int_to_base",
+      "id": "bm/f11_int_to_base.py::int_to_base",
+      "path": "bm/f11_int_to_base.py",
+      "valid": true,
+      "rejection_rate": 0.34,
+      "branch_pct": 90.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.4781328000244685,
+        1.59493009999278,
+        2.179803400009405,
+        2.6249661999754608
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "number=st.one_of(st.integers(0, 10**6), st.integers(0, 10**6), st.integers(0, 10**6), st.integers(0, 10**6), st.just(0), st.just(1), st.just(True), st.just(False), st.integers(-10, -1)), base=st.one_of(st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(2, 36), st.integers(-5, 1), st.integers(37, 50))",
+      "cache_hit": false,
+      "elapsed_s": 8.625,
+      "error": null
+    },
+    {
+      "name": "discount_price",
+      "id": "bm/f12_discount_price.py::discount_price",
+      "path": "bm/f12_discount_price.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 58.333333333333336,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.4657091000117362,
+        1.6205143999832217,
+        1.4871241000073496,
+        1.5503510999842547
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "cents=st.integers(0, 100000), percent=st.integers(0, 100)",
+      "cache_hit": false,
+      "elapsed_s": 6.828000000008615,
+      "error": null
+    },
+    {
+      "name": "quadratic_roots",
+      "id": "bm/f13_quadratic_roots.py::quadratic_roots",
+      "path": "bm/f13_quadratic_roots.py",
+      "valid": true,
+      "rejection_rate": 0.27,
+      "branch_pct": 100.0,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        7.8065271000086796,
+        4.261863799998537
+      ],
+      "models": [
+        "glm-5p3",
+        "glm-5p3"
+      ],
+      "expr": "a=st.one_of(st.integers(-3, 3).filter(lambda x: x != 0), st.integers(-3, 3).filter(lambda x: x != 0), st.integers(-3, 3).filter(lambda x: x != 0), st.just(0)), b=st.one_of(st.integers(6, 50), st.integers(-50, -6), st.just(0)), c=st.integers(-3, 3)",
+      "cache_hit": false,
+      "elapsed_s": 12.51500000001397,
+      "error": null
+    },
+    {
+      "name": "split_bill",
+      "id": "bm/f14_split_bill.py::split_bill",
+      "path": "bm/f14_split_bill.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 60.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.4736893000081182,
+        2.1562323000107426,
+        1.5891567000071518,
+        1.4975342999969143
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "total_cents=st.integers(0, 100000), people=st.integers(1, 50)",
+      "cache_hit": false,
+      "elapsed_s": 7.453000000008615,
+      "error": null
+    },
+    {
+      "name": "group_by_key",
+      "id": "bm/f15_group_by_key.py::group_by_key",
+      "path": "bm/f15_group_by_key.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 80.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.5851689999981318,
+        2.786270599986892,
+        2.5958346000115853,
+        2.4593093000003137
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "records=st.lists(st.dictionaries(st.sampled_from(['a','b','c','_missing']), st.one_of(st.sampled_from(['x','y','z','_missing']), st.none()), max_size=5), max_size=10), key=st.sampled_from(['a','b','c'])",
+      "cache_hit": false,
+      "elapsed_s": 10.01600000000326,
+      "error": null
+    },
+    {
+      "name": "dedupe_preserve",
+      "id": "bm/f16_dedupe_preserve.py::dedupe_preserve",
+      "path": "bm/f16_dedupe_preserve.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 90.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        1.0800541000207886
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "items=st.lists(st.one_of(st.integers(-5, 5), st.text(alphabet='abc', max_size=3), st.booleans(), st.none()), max_size=20)",
+      "cache_hit": false,
+      "elapsed_s": 1.3280000000086147,
+      "error": null
+    },
+    {
+      "name": "chunk_list",
+      "id": "bm/f17_chunk_list.py::chunk_list",
+      "path": "bm/f17_chunk_list.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 75.0,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.1462447000085376,
+        2.2085845000110567
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "items=st.lists(st.integers(-100, 100), max_size=20), size=st.integers(1, 10)",
+      "cache_hit": false,
+      "elapsed_s": 3.8440000000118744,
+      "error": null
+    },
+    {
+      "name": "merge_defaults",
+      "id": "bm/f18_merge_defaults.py::merge_defaults",
+      "path": "bm/f18_merge_defaults.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 87.5,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        2.0874728999915533,
+        2.008487899991451,
+        1.6856451999919955,
+        1.5831021000049077
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "base=st.dictionaries(st.text(alphabet='abcXYZ_', min_size=1, max_size=8), st.one_of(st.none(), st.integers(-100, 100), st.text(alphabet='abcXYZ', max_size=10), st.booleans()), max_size=10), override=st.dictionaries(st.text(alphabet='abcXYZ_', min_size=1, max_size=8), st.one_of(st.none(), st.integers(-100, 100), st.text(alphabet='abcXYZ', max_size=10), st.booleans()), max_size=10)",
+      "cache_hit": false,
+      "elapsed_s": 8.421999999991385,
+      "error": null
+    },
+    {
+      "name": "flatten_once",
+      "id": "bm/f19_flatten_once.py::flatten_once",
+      "path": "bm/f19_flatten_once.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 92.85714285714286,
+      "rounds": 1,
+      "model_calls": 2,
+      "latencies_s": [
+        1.4735874999896623,
+        1.472888399992371
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "items=st.one_of(st.lists(st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none(), st.lists(st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none()), max_size=5), st.tuples(st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none()), st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none()))), max_size=10), st.lists(st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none(), st.lists(st.one_of(st.integers(-100, 100), st.text(max_size=10), st.none()), max_size=5)), max_size=10).map(tuple))",
+      "cache_hit": false,
+      "elapsed_s": 3.26500000001397,
+      "error": null
+    },
+    {
+      "name": "sum_by_key",
+      "id": "bm/f20_sum_by_key.py::sum_by_key",
+      "path": "bm/f20_sum_by_key.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 87.5,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.1940499999909662,
+        0.864079099992523,
+        0.957341399975121,
+        0.8816954999929294
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "records=st.lists(st.one_of(st.dictionaries(st.sampled_from(['a','b','c']), st.one_of(st.integers(-100,100), st.floats(-100,100,allow_nan=False,allow_infinity=False), st.booleans(), st.text(max_size=5), st.none()), max_size=4), st.integers(), st.text(max_size=5), st.none()), max_size=20), key=st.sampled_from(['a','b','c'])",
+      "cache_hit": false,
+      "elapsed_s": 4.5,
+      "error": null
+    },
+    {
+      "name": "format_template",
+      "id": "bm/f21_format_template.py::format_template",
+      "path": "bm/f21_format_template.py",
+      "valid": true,
+      "rejection_rate": 0.435,
+      "branch_pct": 71.42857142857143,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.715679499990074,
+        1.6851009000092745,
+        2.051471099985065,
+        1.709636599989608
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "template=st.lists(st.sampled_from(['{name}', 'Hello {name}', ' {name} ', 'x{name}y', '{a}{b}', 'Hi { name }!']), min_size=1, max_size=4).map(lambda parts: ''.join(parts)), values=st.dictionaries(st.sampled_from(['name', 'a', 'b', 'x']), st.one_of(st.text(alphabet='abcXYZ ', max_size=10), st.integers(-100, 100)), min_size=1, max_size=4)",
+      "cache_hit": false,
+      "elapsed_s": 8.530999999988126,
+      "error": null
+    },
+    {
+      "name": "compare_versions",
+      "id": "bm/f22_compare_versions.py::compare_versions",
+      "path": "bm/f22_compare_versions.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 75.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.465406700008316,
+        1.5969747000199277,
+        2.014474399999017,
+        1.6616718999866862
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "left=st.tuples(st.integers(0, 20), st.integers(0, 20), st.integers(0, 20)).map(lambda t: f'{t[0]}.{t[1]}.{t[2]}'), right=st.tuples(st.integers(0, 20), st.integers(0, 20), st.integers(0, 20)).map(lambda t: f'{t[0]}.{t[1]}.{t[2]}')",
+      "cache_hit": false,
+      "elapsed_s": 7.26600000000326,
+      "error": null
+    },
+    {
+      "name": "add_days",
+      "id": "bm/f23_add_days.py::add_days",
+      "path": "bm/f23_add_days.py",
+      "valid": true,
+      "rejection_rate": 0.455,
+      "branch_pct": 87.5,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.555892300006235,
+        2.4126320000214037,
+        1.920230600022478,
+        2.812417099979939
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "iso_date=st.one_of(st.dates(min_value=date(1, 1, 1), max_value=date(9999, 12, 31)).map(lambda d: d.isoformat()), st.sampled_from(['2024-02-29', '2023-02-29', '2024-13-01', '2024-00-10', '2024-01-32', '2024-1-01', '2024-01-1', 'abcd-01-01', '2024-01-01-01', '2024/01/01', '0000-01-01', '10000-01-01', '2024-01-00', '2024-04-31', '2024-01-01 '])), days=st.one_of(st.integers(-36500, 36500), st.sampled_from([-36501, 36501, 0, 1, -1]))",
+      "cache_hit": false,
+      "elapsed_s": 9.625,
+      "error": null
+    },
+    {
+      "name": "list_at",
+      "id": "bm/f24_list_at.py::list_at",
+      "path": "bm/f24_list_at.py",
+      "valid": true,
+      "rejection_rate": 0.42,
+      "branch_pct": 70.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        0.772232699993765,
+        1.495904999988852,
+        1.721734099992318,
+        0.7781636999861803
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "items=st.lists(st.integers(-1000, 1000), min_size=1, max_size=20), index=st.integers(-20, 20)",
+      "cache_hit": false,
+      "elapsed_s": 5.671999999991385,
+      "error": null
+    },
+    {
+      "name": "get_path",
+      "id": "bm/f25_get_path.py::get_path",
+      "path": "bm/f25_get_path.py",
+      "valid": true,
+      "rejection_rate": 0.27,
+      "branch_pct": 78.57142857142857,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        0.9289468000060879,
+        0.8421748999971896,
+        0.8760247000027448,
+        0.9809008999727666
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "mapping=st.dictionaries(st.sampled_from(['a','b','c','d']), st.recursive(st.one_of(st.integers(-100,100), st.text(max_size=10), st.none()), lambda c: st.dictionaries(st.sampled_from(['a','b','c','d']), c, max_size=3), max_leaves=6), min_size=1, max_size=4).map(lambda d: {**d, 'a': d.get('a', 0), 'b': d.get('b', 0), 'c': d.get('c', 0), 'd': d.get('d', 0)}), path=st.one_of(st.sampled_from(['a','b','c','d','a.b','a.b.c','b.a','c.d','a.c','b.c.d']), st.lists(st.sampled_from(['a','b','c','d']), min_size=1, max_size=3).map(lambda p: '.'.join(p))), default=st.one_of(st.none(), st.integers(-100,100), st.text(max_size=10))",
+      "cache_hit": false,
+      "elapsed_s": 5.5,
+      "error": null
+    },
+    {
+      "name": "normalize_label",
+      "id": "bm/f26_normalize_label.py::normalize_label",
+      "path": "bm/f26_normalize_label.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 83.33333333333333,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.4259390000079293,
+        1.4970879000029527,
+        1.6348431000078563,
+        2.552871399995638
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "text=st.one_of(st.none(), st.text(max_size=40)), lower=st.booleans(), strip=st.booleans()",
+      "cache_hit": false,
+      "elapsed_s": 7.671999999991385,
+      "error": null
+    },
+    {
+      "name": "make_greeting",
+      "id": "bm/f27_make_greeting.py::make_greeting",
+      "path": "bm/f27_make_greeting.py",
+      "valid": true,
+      "rejection_rate": 0.435,
+      "branch_pct": 100.0,
+      "rounds": 2,
+      "model_calls": 3,
+      "latencies_s": [
+        0.8329724000068381,
+        1.3315212999877986,
+        0.8876069999823812
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "name=st.one_of(st.none(), st.text(max_size=20), st.integers(0, 5).map(lambda x: x) if False else st.just(0)), greeting=st.one_of(st.none(), st.text(max_size=20), st.just(0)), excited=st.one_of(st.booleans(), st.just(0))",
+      "cache_hit": false,
+      "elapsed_s": 3.687999999994645,
+      "error": null
+    },
+    {
+      "name": "safe_divide",
+      "id": "bm/f28_safe_divide.py::safe_divide",
+      "path": "bm/f28_safe_divide.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 66.66666666666667,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        0.8941440999915358,
+        1.6491347000119276,
+        0.987110100017162,
+        0.9949907000118401
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "numerator=st.one_of(st.integers(-1000, 1000), st.floats(-1000, 1000, allow_nan=False, allow_infinity=False)), denominator=st.one_of(st.integers(-1000, 1000), st.floats(-1000, 1000, allow_nan=False, allow_infinity=False), st.just(0), st.just(0.0)), default=st.one_of(st.none(), st.integers(-100, 100), st.floats(-100, 100, allow_nan=False, allow_infinity=False))",
+      "cache_hit": false,
+      "elapsed_s": 5.328000000008615,
+      "error": null
+    },
+    {
+      "name": "truncate_text",
+      "id": "bm/f29_truncate_text.py::truncate_text",
+      "path": "bm/f29_truncate_text.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 90.0,
+      "rounds": 0,
+      "model_calls": 1,
+      "latencies_s": [
+        1.4589847999741323
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "text=st.one_of(st.none(), st.text(max_size=40)), max_chars=st.integers(1, 50), suffix=st.one_of(st.none(), st.text(max_size=10))",
+      "cache_hit": false,
+      "elapsed_s": 1.7030000000086147,
+      "error": null
+    },
+    {
+      "name": "apply_tax",
+      "id": "bm/f30_apply_tax.py::apply_tax",
+      "path": "bm/f30_apply_tax.py",
+      "valid": true,
+      "rejection_rate": 0.0,
+      "branch_pct": 75.0,
+      "rounds": 3,
+      "model_calls": 4,
+      "latencies_s": [
+        1.5461498000076972,
+        1.98802620000788,
+        2.1852584000153,
+        1.5163837999862153
+      ],
+      "models": [
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast",
+        "deepseek-v4p1-flash-1214-ultrafast"
+      ],
+      "expr": "amount=st.one_of(st.integers(0, 100000), st.floats(0, 100000, allow_nan=False, allow_infinity=False)), rate=st.one_of(st.integers(0, 1), st.floats(0, 1, allow_nan=False, allow_infinity=False)), minimum=st.one_of(st.none(), st.integers(0, 1000), st.floats(0, 1000, allow_nan=False, allow_infinity=False)), round_dp=st.one_of(st.none(), st.integers(0, 6))",
+      "cache_hit": false,
+      "elapsed_s": 8.110000000015134,
+      "error": null
+    }
+  ]
+}

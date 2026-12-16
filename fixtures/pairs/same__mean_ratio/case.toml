@@ -1,0 +1,4 @@
+function = "mean_ratio"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the guard bounds with integer offsets"

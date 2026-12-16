@@ -1,0 +1,7 @@
+function = "count_words"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "replaces the counting loop with a generator sum"
+
+[strategy]
+words = "st.lists(st.text(alphabet='ab ', max_size=8), max_size=10)"

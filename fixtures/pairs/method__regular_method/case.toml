@@ -1,0 +1,4 @@
+function = "C.m"
+expect = "UNVERIFIABLE"
+reason = "needs_receiver"
+note = "regular method needs an instance"

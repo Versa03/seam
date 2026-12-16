@@ -1,0 +1,13 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -37,6 +37,10 @@
+     """Leave invalid references for ordinary filtering, independently of neighbors."""
+     try:
+         value = int(match.group(1), base)
++    except (ValueError, OverflowError):
++        return match.group(0)
++
++    try:
+         if 0xD800 <= value <= 0xDFFF:
+             return match.group(0)
+         return chr(value)

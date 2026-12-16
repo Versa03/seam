@@ -1,0 +1,30 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5055,18 +5055,19 @@
+     equivalent to ``partial_product('AB', 'AB', 'AB')``.
+     """
+ 
+-    all_iterables = tuple(map(tuple, iterables)) * repeat
+-    iterators = tuple(map(iter, all_iterables))
++    iterables = tuple(tuple(it) for it in iterables) * repeat
++    iterators = tuple(map(iter, iterables))
+ 
+     try:
+-        prod = [next(it) for it in iterators]
++        current = [next(it) for it in iterators]
+     except StopIteration:
+         return
+-    yield tuple(prod)
+-
+-    for i, it in enumerate(iterators):
+-        for prod[i] in it:
+-            yield tuple(prod)
++
++    yield tuple(current)
++
++    for i, iterator in enumerate(iterators):
++        for current[i] in iterator:
++            yield tuple(current)
+ 
+ 
+ def takewhile_inclusive(predicate, iterable):

@@ -1,0 +1,8 @@
+function = "scale"
+expect = "DIVERGENCE"
+field = "kind"
+witness = ["None"]
+note = "None guard removed; None now raises TypeError"
+
+[strategy]
+x = "st.one_of(st.none(), st.integers(min_value=-5, max_value=5))"

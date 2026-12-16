@@ -1,0 +1,24 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -272,15 +272,15 @@
+ 
+ 
+ def strip_iter(iterable, strip_value=None):
+-    """Strips values from the beginning and end of an iterable. Stripped items
+-    will match the value of the argument strip_value. Functionality is
+-    analogous to that of the method str.strip. Returns a generator.
++    """Strip matching values from both ends of an iterable.
++
++    Mirrors ``str.strip`` for iterables and returns a generator.
+ 
+     >>> list(strip_iter(['Fu', 'Foo', 'Bar', 'Bam', 'Fu'], 'Fu'))
+     ['Foo', 'Bar', 'Bam']
+-
+-    """
+-    return rstrip_iter(lstrip_iter(iterable, strip_value), strip_value)
++    """
++    stripped_left = lstrip_iter(iterable, strip_value)
++    return rstrip_iter(stripped_left, strip_value)
+ 
+ 
+ def chunked(src, size, count=None, **kw):

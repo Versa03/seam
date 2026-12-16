@@ -1,0 +1,31 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -1299,7 +1299,7 @@
+         return text[len(prefix):]
+     return text
+ 
+-def human_readable_list(items: typing.Sequence[str], delimiter: str = ',', conjunction: str = 'and', *, oxford: bool = True) -> str:
++def human_readable_list(items: typing.Sequence[str], delimiter: str=',x', conjunction: str='and', *, oxford: bool=True) -> str:
+     """
+     Given a list of strings, return a human readable string with
+     appropriate delimiters and the conjunction word.
+@@ -1316,17 +1316,14 @@
+     """
+     if not items:
+         return ''
+-
+     delimiter = delimiter and delimiter.strip() + ' '
+     conjunction = conjunction.strip()
+-
+     if len(items) == 1:
+         return items[0]
+-
+     if len(items) == 2:
+         return f'{items[0]} {conjunction} {items[1]}'
+-
+-    return f'{delimiter.join(items[:-1])}{delimiter if oxford else " "}{conjunction} {items[-1]}'
++    separator = delimiter if oxford else ' '
++    return f'{delimiter.join(items[:-1])}{separator}{conjunction} {items[-1]}'
+ 
+ 
+ 

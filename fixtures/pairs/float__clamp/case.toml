@@ -1,0 +1,7 @@
+function = "clamp"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "early return rewritten as a conditional expression"
+
+[strategy]
+x = "st.one_of(st.just(-0.0), st.just(0.0), st.just(float('nan')), st.floats(allow_nan=False, min_value=-100, max_value=100))"

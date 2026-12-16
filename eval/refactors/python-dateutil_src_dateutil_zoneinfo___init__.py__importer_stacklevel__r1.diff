@@ -1,0 +1,13 @@
+--- a/src/dateutil/zoneinfo/__init__.py
++++ b/src/dateutil/zoneinfo/__init__.py
+@@ -35,8 +35,8 @@
+     """
+     level = 1
+     frame = sys._getframe(1)  # The body of this module
+-    while frame.f_back is not None:
+-        frame = frame.f_back
++
++    while (frame := frame.f_back) is not None:
+         filename = frame.f_code.co_filename
+         if "importlib" in filename and "_bootstrap" in filename:
+             # The warnings machinery skips these frames without counting them.

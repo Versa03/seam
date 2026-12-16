@@ -1,0 +1,15 @@
+--- a/src/dateutil/tz/_tzfile.py
++++ b/src/dateutil/tz/_tzfile.py
+@@ -37,11 +37,8 @@
+ 
+ def _unpickle(cls, key, filename, data):
+     obj = cls.__new__(cls)
+-    obj._key = key
+-    obj._filename = filename
+-
++    obj._key, obj._filename = key, filename
+     obj._load_from_data(data)
+-
+     return obj
+ 
+ 

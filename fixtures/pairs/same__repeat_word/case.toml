@@ -1,0 +1,7 @@
+function = "repeat_word"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "builds the repeated parts with a comprehension"
+[strategy]
+times = "st.integers(0, 20)"
+word = "st.text(alphabet='ab', max_size=8)"

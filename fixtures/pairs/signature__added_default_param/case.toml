@@ -1,0 +1,3 @@
+function = "join_pair"
+expect = "NO_DIVERGENCE_FOUND"
+note = "adds a keyword parameter whose default keeps the output"

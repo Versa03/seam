@@ -1,0 +1,14 @@
+--- a/src/dateutil/tz/tz.py
++++ b/src/dateutil/tz/tz.py
+@@ -1168,9 +1168,9 @@
+         "error", category=DeprecatedTzKeyWarning, append=True
+     )
+     warnings.warn(
+-        "gettz(%r) refers to a file outside of TZPATH; support for keys "
++        f"gettz({name!r}) refers to a file outside of TZPATH; support for keys "
+         "like this is deprecated and will be removed in a future version. "
+-        "Use an absolute path instead." % (name,),
++        "Use an absolute path instead.",
+         DeprecatedTzKeyWarning,
+         stacklevel=4,
+     )

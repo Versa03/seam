@@ -1,0 +1,30 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1259,20 +1259,17 @@
+     the probabilistic Miller-Rabin primality test has a less than 1 in 2**128
+     chance of a false positive.
+     """
+-
+-    if n < 17:
++    if n <= 17:
+         return n in {2, 3, 5, 7, 11, 13}
+-
+-    if not (n & 1 and n % 3 and n % 5 and n % 7 and n % 11 and n % 13):
++    if not n & 1 or any((not n % p for p in (3, 5, 7, 11, 13))):
+         return False
+-
+-    for limit, bases in _perfect_tests:
+-        if n < limit:
++    for upper_bound, deterministic_bases in _perfect_tests:
++        if n < upper_bound:
++            bases = deterministic_bases
+             break
+     else:
+-        bases = (_private_randrange(2, n - 1) for i in range(64))
+-
+-    return all(_strong_probable_prime(n, base) for base in bases)
++        bases = (_private_randrange(2, n - 1) for _ in range(64))
++    return all((_strong_probable_prime(n, base) for base in bases))
+ 
+ 
+ def loops(n):

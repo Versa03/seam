@@ -1,0 +1,21 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -376,7 +376,8 @@
+     ValueError
+ 
+     """
+-    iterators = [iter(iterable)] * n
++    iterator = iter(iterable)
++    iterators = [iterator] * n
+     match incomplete:
+         case 'fill':
+             return zip_longest(*iterators, fillvalue=fillvalue)
+@@ -385,7 +386,7 @@
+         case 'ignore':
+             return zip(*iterators)
+         case _:
+-            raise ValueError('Expected fill, strict, or ignore')
++            raise TypeError('Expected fill, strict, or ignore')
+ 
+ 
+ def roundrobin(*iterables):

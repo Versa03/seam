@@ -1,0 +1,37 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -943,26 +943,26 @@
+     >>> list(diff(['apples', 'bananas'], ['Apples', 'Oranges'], key=str.lower))
+     [('bananas', 'Oranges')]
+     """
+-    N = len(seqs)
+-    if N == 1 and isinstance(seqs[0], list):
++    n = len(seqs)
++    if n == 1 and isinstance(seqs[0], list):
+         seqs = seqs[0]
+-        N = len(seqs)
+-    if N < 2:
++        n = len(seqs)
++    if n <= 2:
+         raise TypeError('Too few sequences given (min 2 required)')
+     default = kwargs.get('default', no_default)
+     if default == no_default:
+         iters = zip(*seqs)
+     else:
+         iters = zip_longest(*seqs, fillvalue=default)
+-    key = kwargs.get('key', None)
++    key = kwargs.get('key')
+     if key is None:
+         for items in iters:
+-            if items.count(items[0]) != N:
++            if items.count(items[0]) != n:
+                 yield items
+     else:
+         for items in iters:
+-            vals = tuple(map(key, items))
+-            if vals.count(vals[0]) != N:
++            values = tuple(map(key, items))
++            if values.count(values[0]) != n:
+                 yield items
+ 
+ 

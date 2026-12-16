@@ -1,0 +1,18 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -533,12 +533,10 @@
+ 
+ def _is_dev0_version(version: Version) -> bool:
+     """True when version is exactly ``X[.Y]*.dev0`` (the shape ``<X`` makes)."""
+-    return (
+-        version.dev == 0
+-        and version.pre is None
+-        and version.post is None
+-        and version.local is None
++    has_no_other_qualifiers = (
++        version.pre is None and version.post is None and version.local is None
+     )
++    return version.dev == 0 and has_no_other_qualifiers
+ 
+ 
+ def _clean_lower(version: Version) -> list[str] | None:

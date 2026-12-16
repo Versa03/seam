@@ -1,0 +1,35 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -41,7 +41,7 @@
+ 
+ 
+ def merge_with(func, *dicts, **kwargs):
+-    """ Merge dictionaries and apply function to combined values
++    """Merge dictionaries and apply function to combined values.
+ 
+     A key may occur in more than one dict, and all values mapped from the key
+     will be passed to the function as a list, such as func([val1, val2, ...]).
+@@ -57,16 +57,18 @@
+     """
+     if len(dicts) == 1 and not isinstance(dicts[0], Mapping):
+         dicts = dicts[0]
++
+     factory = _get_factory(merge_with, kwargs)
+ 
+-    values = collections.defaultdict(lambda: [].append)
++    values = collections.defaultdict(list)
+     for d in dicts:
+-        for k, v in d.items():
+-            values[k](v)
++        for key, value in d.items():
++            values[key].append(value)
+ 
+     result = factory()
+-    for k, v in values.items():
+-        result[k] = func(v.__self__)
++    for key, value in values.items():
++        result[key] = func(value)
++
+     return result
+ 
+ 

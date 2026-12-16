@@ -1,0 +1,57 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -277,15 +277,42 @@
+     installed Unidecode, falling back to text-unidecode; explicit choices do not
+     fall back. All new controls are keyword-only.
+     """
+-    if algorithm not in ('legacy', 'modern'):
+-        raise ValueError("algorithm must be 'legacy' or 'modern'")
+-    if algorithm == 'legacy':
+-        return _legacy_slugify(
+-            text, entities, decimal, hexadecimal, max_length, word_boundary,
+-            separator, save_order, stopwords, regex_pattern, lowercase,
+-            replacements, allow_unicode,
+-            replacement_stage=replacement_stage, backend=backend)
+-    return _modern_slugify(
+-        text, entities, decimal, hexadecimal, max_length, word_boundary,
+-        separator, save_order, stopwords, regex_pattern, lowercase,
+-        replacements, allow_unicode, replacement_stage, backend)
++    match algorithm:
++        case 'legacy':
++            return _legacy_slugify(
++                text,
++                entities,
++                decimal,
++                hexadecimal,
++                max_length,
++                word_boundary,
++                separator,
++                save_order,
++                stopwords,
++                regex_pattern,
++                lowercase,
++                replacements,
++                allow_unicode,
++                replacement_stage=replacement_stage,
++                backend=backend,
++            )
++        case 'modern':
++            return _modern_slugify(
++                text,
++                entities,
++                decimal,
++                hexadecimal,
++                max_length,
++                word_boundary,
++                separator,
++                save_order,
++                stopwords,
++                regex_pattern,
++                lowercase,
++                replacements,
++                allow_unicode,
++                replacement_stage,
++                backend,
++            )
++        case _:
++            raise ValueError("algorithm must be 'legacy' or 'modern'")

@@ -1,0 +1,8 @@
+function = "bucket"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "checks the senior threshold before the adult fallback"
+
+[strategy]
+age = "st.integers(-5, 80)"
+child = "st.integers(-5, 80)"

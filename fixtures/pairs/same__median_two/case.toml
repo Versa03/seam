@@ -1,0 +1,4 @@
+function = "median_two"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "splits the midpoint division into two steps"

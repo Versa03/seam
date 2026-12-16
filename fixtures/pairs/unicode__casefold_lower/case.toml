@@ -1,0 +1,8 @@
+function = "fold"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'\u00df'"]
+note = "casefold replaced by lower; sharp s no longer becomes ss"
+
+[strategy]
+s = "st.sampled_from(['\u00df', 'ss', 'SS', 'i', '\u0130'])"

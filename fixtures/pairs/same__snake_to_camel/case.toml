@@ -1,0 +1,7 @@
+function = "snake_to_camel"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "builds the camel case result incrementally"
+
+[strategy]
+name = "st.text(alphabet='aAbBß_ ', max_size=12)"

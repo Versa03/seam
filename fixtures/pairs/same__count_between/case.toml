@@ -1,0 +1,4 @@
+function = "count_between"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the range filter as a chained comparison sum"

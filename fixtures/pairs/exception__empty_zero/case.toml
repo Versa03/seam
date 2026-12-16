@@ -1,0 +1,8 @@
+function = "average"
+expect = "DIVERGENCE"
+field = "kind"
+witness = ["[]"]
+note = "empty input guarded; ZeroDivisionError no longer raised"
+
+[strategy]
+xs = "st.lists(st.integers(min_value=-100, max_value=100), max_size=5)"

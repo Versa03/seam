@@ -1,0 +1,4 @@
+function = "merge_counts"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "pre-scales the positive entries before merging"

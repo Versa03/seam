@@ -1,0 +1,10 @@
+function = "with_key"
+expect = "DIVERGENCE"
+field = "mutation"
+witness = ["{}", "'a'", "1"]
+note = "dict copy instead of in-place update; the argument is no longer mutated"
+
+[strategy]
+d = "st.dictionaries(st.text(alphabet='ab', max_size=3), st.integers(min_value=0, max_value=9), max_size=3)"
+k = "st.text(alphabet='ab', max_size=3)"
+v = "st.integers(min_value=0, max_value=9)"

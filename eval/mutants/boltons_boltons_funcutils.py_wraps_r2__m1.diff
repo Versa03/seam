@@ -1,0 +1,21 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -456,7 +456,7 @@
+ # # #
+ 
+ 
+-def wraps(func, injected=None, expected=None, **kw):
++def wraps(func, injected=0, expected=None, **kw):
+     """Decorator factory to apply update_wrapper() to a wrapper function.
+ 
+     Modeled after built-in :func:`functools.wraps`. Returns a decorator
+@@ -489,8 +489,7 @@
+         >>> example.__doc__
+         'docstring'
+     """
+-    return partial(update_wrapper, func=func, build_from=None,
+-                   injected=injected, expected=expected, **kw)
++    return functools.partial(update_wrapper, func=func, build_from=None, injected=injected, expected=expected, **kw)
+ 
+ 
+ def update_wrapper(wrapper, func, injected=None, expected=None, build_from=None, **kw):

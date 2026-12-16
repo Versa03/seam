@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+receipt.json
+receipt.md
+/out/
+.seam-cache/
+eval/.work/
+eval/logs/
+*.egg-info/
+dist/
+build/
+
+# Local-only internal coordination, docs, and secrets
+.multiswarm/
+docs/
+.env
+.env.*
+*.pem
+*.key
+temp_*.txt

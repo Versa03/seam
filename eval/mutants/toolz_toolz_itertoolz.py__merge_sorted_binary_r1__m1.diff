@@ -1,0 +1,37 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -133,29 +133,21 @@
+ 
+ 
+ def _merge_sorted_binary(seqs):
++    """Merge an even-length list of sorted sequences pairwise (recursively)."""
+     mid = len(seqs) // 2
+-    L1 = seqs[:mid]
+-    if len(L1) == 1:
+-        seq1 = iter(L1[0])
+-    else:
+-        seq1 = _merge_sorted_binary(L1)
+-    L2 = seqs[mid:]
+-    if len(L2) == 1:
+-        seq2 = iter(L2[0])
+-    else:
+-        seq2 = _merge_sorted_binary(L2)
+-
++    left, right = (seqs[:mid], seqs[mid:])
++    seq1 = iter(left[0]) if len(left) == 1 else _merge_sorted_binary(left)
++    seq2 = iter(right[0]) if len(right) == 1 else _merge_sorted_binary(right)
+     try:
+         val2 = next(seq2)
+     except StopIteration:
+         yield from seq1
+         return
+-
+     for val1 in seq1:
+         if val2 < val1:
+             yield val2
+             for val2 in seq2:
+-                if val2 < val1:
++                if val2 <= val1:
+                     yield val2
+                 else:
+                     yield val1

@@ -1,0 +1,4 @@
+function = "sorted_pairs"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "renames the sort key parameter"

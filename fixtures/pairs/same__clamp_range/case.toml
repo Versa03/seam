@@ -1,0 +1,4 @@
+function = "clamp_range"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "turns the min call into an explicit upper bound branch"

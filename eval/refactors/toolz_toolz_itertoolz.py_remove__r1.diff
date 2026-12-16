@@ -1,0 +1,11 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -17,7 +17,7 @@
+ 
+ 
+ def remove(predicate, seq):
+-    """ Return those items of sequence for which predicate(item) is False
++    """Return those items of sequence for which predicate(item) is False.
+ 
+     >>> def iseven(x):
+     ...     return x % 2 == 0

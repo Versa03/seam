@@ -1,0 +1,20 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2165,13 +2165,13 @@
+     if obj is None:
+         return iter(())
+ 
+-    if (base_type is not None) and isinstance(obj, base_type):
++    if base_type is not None and isinstance(obj, base_type):
+         return iter((obj,))
+ 
+-    try:
++    with suppress(TypeError):
+         return iter(obj)
+-    except TypeError:
+-        return iter((obj,))
++
++    return iter((obj,))
+ 
+ 
+ def adjacent(predicate, iterable, distance=1):

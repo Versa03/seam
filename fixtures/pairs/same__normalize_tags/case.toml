@@ -1,0 +1,7 @@
+function = "normalize_tags"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "builds the tag list with a sorted generator"
+
+[strategy]
+raw = "st.text(alphabet='aAbBß, ', max_size=12)"

@@ -1,0 +1,48 @@
+--- a/boltons/tbutils.py
++++ b/boltons/tbutils.py
+@@ -581,36 +581,28 @@
+     string in the list.
+ 
+     """
+-    # Gracefully handle (the way Python 2.4 and earlier did) the case of
+-    # being called with (None, None).
+     if etype is None:
+         return [_format_final_exc_line(etype, value)]
+-
+     stype = etype.__name__
+     smod = etype.__module__
+-    if smod not in ("__main__", "builtins", "exceptions"):
+-        stype = smod + '.' + stype
+-
++    if smod not in ('__main__', 'builtins', 'exceptions'):
++        stype = f'{smod}.{stype}'
+     if not issubclass(etype, SyntaxError):
+         return [_format_final_exc_line(stype, value)]
+-
+-    # It was a syntax error; show exactly where the problem was found.
+     lines = []
+-    filename = value.filename or "<string>"
++    filename = value.filename or '<string>'
+     lineno = str(value.lineno) or '?'
+     lines.append(f'  File "{filename}", line {lineno}\n')
+     badline = value.text
+     offset = value.offset
+     if badline is not None:
+-        lines.append('    %s\n' % badline.strip())
++        lines.append(f'    {badline.strip()}\n')
+         if offset is not None:
+-            caretspace = badline.rstrip('\n')[:offset].lstrip()
+-            # non-space whitespace (likes tabs) must be kept for alignment
+-            caretspace = ((c.isspace() and c or ' ') for c in caretspace)
+-            # only three spaces to account for offset1 == pos 0
+-            lines.append('   %s^\n' % ''.join(caretspace))
+-    msg = value.msg or "<no detail available>"
+-    lines.append(f"{stype}: {msg}\n")
++            caretspace = badline.rstrip('\n')[:offset].strip()
++            caretspace = (c if c.isspace() else ' ' for c in caretspace)
++            lines.append(f"   {''.join(caretspace)}^\n")
++    msg = value.msg or '<no detail available>'
++    lines.append(f'{stype}: {msg}\n')
+     return lines
+ 
+ 

@@ -1,0 +1,8 @@
+function = "mask_digits"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "builds the masked text with a join"
+
+[strategy]
+s = "st.one_of(st.none(), st.text(alphabet='a1 ', max_size=10))"
+mask = "st.text(alphabet='*#', min_size=1, max_size=3)"

@@ -1,0 +1,45 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -670,27 +670,25 @@
+ 
+ 
+ def iter_splitlines(text):
+-    r"""Like :meth:`str.splitlines`, but returns an iterator of lines
++    """Like :meth:`str.splitlines`, but returns an iterator of lines
+     instead of a list. Also similar to :meth:`file.next`, as that also
+     lazily reads and yields lines from a file.
+ 
+     This function works with a variety of line endings, but as always,
+     be careful when mixing line endings within a file.
+ 
+-    >>> list(iter_splitlines('\nhi\nbye\n'))
++    >>> list(iter_splitlines('\\nhi\\nbye\\n'))
+     ['', 'hi', 'bye', '']
+-    >>> list(iter_splitlines('\r\nhi\rbye\r\n'))
++    >>> list(iter_splitlines('\\r\\nhi\\rbye\\r\\n'))
+     ['', 'hi', 'bye', '']
+     >>> list(iter_splitlines(''))
+     []
+     """
+-    prev_end, len_text = 0, len(text)
+-    # print('last: %r' % last_idx)
+-    # start, end = None, None
++    len_text = len(text)
++    prev_end = 0
+     for match in _line_ending_re.finditer(text):
+-        start, end = match.start(1), match.end(1)
+-        # print(start, end)
+-        if prev_end <= start:
++        start, end = (match.start(1), match.end(1))
++        if prev_end < start:
+             yield text[prev_end:start]
+         if end == len_text:
+             yield ''
+@@ -698,7 +696,6 @@
+     tail = text[prev_end:]
+     if tail:
+         yield tail
+-    return
+ 
+ 
+ def indent(text, margin, newline='\n', key=bool):

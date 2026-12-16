@@ -1,0 +1,19 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -421,10 +421,12 @@
+         'IoError'
+ 
+     """
+-    word = re.sub(r"([A-Z])(?=[A-Z][a-z])", r'\1_', word)
+-    word = re.sub(r"([a-z\d])([A-Z])", r'\1_\2', word)
+-    word = word.replace("-", "_")
+-    return word.lower()
++    acronym_boundary = r"([A-Z])(?=[A-Z][a-z])"
++    camel_boundary = r"([a-z\d])([A-Z])"
++
++    word = re.sub(acronym_boundary, r"\1_", word)
++    word = re.sub(camel_boundary, r"\1_\2", word)
++    return word.replace("-", "_").lower()
+ 
+ 
+ _irregular('person', 'people')

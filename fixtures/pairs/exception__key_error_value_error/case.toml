@@ -1,0 +1,9 @@
+function = "lookup"
+expect = "DIVERGENCE"
+field = "exc_type"
+witness = ["{}", "'x'"]
+note = "KeyError translated into ValueError"
+
+[strategy]
+d = "st.dictionaries(st.text(alphabet='ab', max_size=2), st.integers(min_value=0, max_value=9), max_size=2)"
+k = "st.text(alphabet='abx', max_size=2)"

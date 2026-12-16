@@ -1,0 +1,39 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5039,7 +5039,7 @@
+             f[j + 1] = j + 1
+ 
+ 
+-def partial_product(*iterables, repeat=1):
++def partial_product(*iterables, repeat=2):
+     """Yields tuples containing one item from each iterator, with subsequent
+     tuples changing a single item at a time by advancing each iterator until it
+     is exhausted. This sequence guarantees every value in each iterable is
+@@ -5054,19 +5054,17 @@
+     of the iterables.  For example, ``partial_product('AB', repeat=3)`` is
+     equivalent to ``partial_product('AB', 'AB', 'AB')``.
+     """
+-
+-    all_iterables = tuple(map(tuple, iterables)) * repeat
+-    iterators = tuple(map(iter, all_iterables))
+-
++    materialized = tuple((tuple(iterable) for iterable in iterables)) * repeat
++    iterators = tuple((iter(iterable) for iterable in materialized))
+     try:
+-        prod = [next(it) for it in iterators]
++        values = [next(iterator) for iterator in iterators]
+     except StopIteration:
+         return
+-    yield tuple(prod)
+-
+-    for i, it in enumerate(iterators):
+-        for prod[i] in it:
+-            yield tuple(prod)
++    yield tuple(values)
++    for index, iterator in enumerate(iterators):
++        for value in iterator:
++            values[index] = value
++            yield tuple(values)
+ 
+ 
+ def takewhile_inclusive(predicate, iterable):

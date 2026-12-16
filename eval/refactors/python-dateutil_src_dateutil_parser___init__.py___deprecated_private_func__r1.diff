@@ -1,0 +1,16 @@
+--- a/src/dateutil/parser/__init__.py
++++ b/src/dateutil/parser/__init__.py
+@@ -25,9 +25,10 @@
+     import warnings
+     from functools import wraps
+ 
+-    msg = ('{name} is a private function and may break without warning, '
+-           'it will be moved and or renamed in future versions.')
+-    msg = msg.format(name=f.__name__)
++    msg = (
++        f"{f.__name__} is a private function and may break without warning, "
++        "it will be moved and or renamed in future versions."
++    )
+ 
+     @wraps(f)
+     def deprecated_func(*args, **kwargs):

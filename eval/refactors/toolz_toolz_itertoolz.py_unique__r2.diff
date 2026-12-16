@@ -1,0 +1,26 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -253,18 +253,11 @@
+     ('cat', 'mouse')
+     """
+     seen = set()
+-    seen_add = seen.add
+-    if key is None:
+-        for item in seq:
+-            if item not in seen:
+-                seen_add(item)
+-                yield item
+-    else:  # calculate key
+-        for item in seq:
+-            val = key(item)
+-            if val not in seen:
+-                seen_add(val)
+-                yield item
++    for item in seq:
++        value = item if key is None else key(item)
++        if value not in seen:
++            seen.add(value)
++            yield item
+ 
+ 
+ def isiterable(x):

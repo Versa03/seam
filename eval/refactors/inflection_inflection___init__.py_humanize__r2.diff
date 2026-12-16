@@ -1,0 +1,20 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -201,9 +201,14 @@
+ 
+     """
+     word = re.sub(r"_id$", "", word)
+-    word = word.replace('_', ' ')
+-    word = re.sub(r"(?i)([a-z\d]*)", lambda m: m.group(1).lower(), word)
+-    word = re.sub(r"^\w", lambda m: m.group(0).upper(), word)
++    word = word.replace("_", " ")
++    word = re.sub(
++        r"[a-z\d]+",
++        lambda match: match.group().lower(),
++        word,
++        flags=re.IGNORECASE,
++    )
++    word = re.sub(r"^\w", lambda match: match.group().upper(), word)
+     return word
+ 
+ 

@@ -1,0 +1,7 @@
+function = "scale"
+expect = "DIVERGENCE"
+field = "kind"
+witness = ["-1"]
+note = "new version loops on negative inputs"
+[strategy]
+n = "st.integers(-10, 10)"

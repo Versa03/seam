@@ -1,0 +1,37 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -684,21 +684,23 @@
+     >>> list(iter_splitlines(''))
+     []
+     """
+-    prev_end, len_text = 0, len(text)
+-    # print('last: %r' % last_idx)
+-    # start, end = None, None
++    previous_end = 0
++    text_length = len(text)
++
+     for match in _line_ending_re.finditer(text):
+-        start, end = match.start(1), match.end(1)
+-        # print(start, end)
+-        if prev_end <= start:
+-            yield text[prev_end:start]
+-        if end == len_text:
++        start, end = match.span(1)
++
++        if start >= previous_end:
++            yield text[previous_end:start]
++
++        if end == text_length:
+             yield ''
+-        prev_end = end
+-    tail = text[prev_end:]
++
++        previous_end = end
++
++    tail = text[previous_end:]
+     if tail:
+         yield tail
+-    return
+ 
+ 
+ def indent(text, margin, newline='\n', key=bool):

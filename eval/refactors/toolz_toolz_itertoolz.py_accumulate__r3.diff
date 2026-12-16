@@ -1,0 +1,36 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -28,7 +28,7 @@
+ 
+ 
+ def accumulate(binop, seq, initial=no_default):
+-    """ Repeatedly apply binary function to a sequence, accumulating results
++    """Repeatedly apply a binary function to a sequence, accumulating results.
+ 
+     >>> from operator import add, mul
+     >>> list(accumulate(add, [1, 2, 3, 4, 5]))
+@@ -54,17 +54,20 @@
+     See Also:
+         itertools.accumulate :  In standard itertools for Python 3.2+
+     """
+-    seq = iter(seq)
++    iterator = iter(seq)
++
+     if initial == no_default:
+         try:
+-            result = next(seq)
++            result = next(iterator)
+         except StopIteration:
+             return
+     else:
+         result = initial
++
+     yield result
+-    for elem in seq:
+-        result = binop(result, elem)
++
++    for item in iterator:
++        result = binop(result, item)
+         yield result
+ 
+ 

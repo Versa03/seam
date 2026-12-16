@@ -1,0 +1,20 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -305,11 +305,12 @@
+     """
+     if not word or word.lower() in UNCOUNTABLES:
+         return word
+-    else:
+-        for rule, replacement in PLURALS:
+-            if re.search(rule, word):
+-                return re.sub(rule, replacement, word)
+-        return word
++
++    for rule, replacement in PLURALS:
++        if re.search(rule, word):
++            return re.sub(rule, replacement, word)
++
++    return word
+ 
+ 
+ def singularize(word: str) -> str:

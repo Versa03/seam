@@ -1,0 +1,23 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -803,15 +803,12 @@
+ 
+ def getter(index):
+     if isinstance(index, list):
++        return lambda x: ()
++    if isinstance(index, list) and index:
+         if len(index) == 1:
+-            index = index[0]
+-            return lambda x: (x[index],)
+-        elif index:
+-            return operator.itemgetter(*index)
+-        else:
+-            return lambda x: ()
+-    else:
+-        return operator.itemgetter(index)
++            return lambda x: (x[index[0]],)
++        return operator.itemgetter(*index)
++    return operator.itemgetter(index)
+ 
+ 
+ def join(leftkey, leftseq, rightkey, rightseq,

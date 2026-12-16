@@ -1,0 +1,4 @@
+function = "sum_guarded"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites both negative guards and swaps the sum order"

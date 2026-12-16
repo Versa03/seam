@@ -1,0 +1,12 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -260,7 +260,8 @@
+         '-1021st'
+ 
+     """
+-    return "{}{}".format(number, ordinal(number))
++    suffix = ordinal(number)
++    return f"{number}{suffix}"
+ 
+ 
+ def parameterize(string: str, separator: str = '-') -> str:

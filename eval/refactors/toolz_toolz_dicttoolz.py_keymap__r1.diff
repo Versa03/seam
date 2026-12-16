@@ -1,0 +1,11 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -98,7 +98,7 @@
+         itemmap
+     """
+     rv = factory()
+-    rv.update(zip(map(func, d.keys()), d.values()))
++    rv.update(zip(map(func, d), d.values()))
+     return rv
+ 
+ 

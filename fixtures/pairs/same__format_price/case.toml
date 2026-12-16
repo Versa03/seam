@@ -1,0 +1,4 @@
+function = "format_price"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "derives the fractional part from the whole part"

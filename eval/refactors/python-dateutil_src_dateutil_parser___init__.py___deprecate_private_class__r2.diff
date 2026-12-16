@@ -1,0 +1,16 @@
+--- a/src/dateutil/parser/__init__.py
++++ b/src/dateutil/parser/__init__.py
+@@ -39,9 +39,10 @@
+ def __deprecate_private_class(c):
+     import warnings
+ 
+-    msg = ('{name} is a private class and may break without warning, '
+-           'it will be moved and or renamed in future versions.')
+-    msg = msg.format(name=c.__name__)
++    msg = (
++        f"{c.__name__} is a private class and may break without warning, "
++        "it will be moved and or renamed in future versions."
++    )
+ 
+     class private_class(c):
+         __doc__ = c.__doc__

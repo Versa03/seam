@@ -1,0 +1,8 @@
+function = "headline"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'hello world'"]
+note = "title replaced by capitalize; inner words are no longer capitalized"
+
+[strategy]
+s = "st.sampled_from(['hello world', 'ab cd', 'hello', ''])"

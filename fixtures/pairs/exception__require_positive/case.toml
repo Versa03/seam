@@ -1,0 +1,7 @@
+function = "require_positive"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "guard inverted; the outcome is unchanged for every input"
+
+[strategy]
+n = "st.integers(min_value=-1000000000000, max_value=1000000000000)"

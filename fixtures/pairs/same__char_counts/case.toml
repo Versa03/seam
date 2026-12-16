@@ -1,0 +1,7 @@
+function = "char_counts"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "counts characters with a comprehension over the character set"
+
+[strategy]
+s = "st.text(alphabet='abAß\\t ', max_size=12)"

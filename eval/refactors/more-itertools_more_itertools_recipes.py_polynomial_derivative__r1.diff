@@ -1,0 +1,18 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1151,9 +1151,12 @@
+ 
+     Supports all numeric types: int, float, complex, Decimal, Fraction.
+     """
+-    n = len(coefficients)
+-    powers = reversed(range(1, n))
+-    return list(map(mul, coefficients, powers))
++    return [
++        coefficient * power
++        for coefficient, power in zip(
++            coefficients, range(len(coefficients) - 1, 0, -1)
++        )
++    ]
+ 
+ 
+ def totient(n):

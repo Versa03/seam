@@ -1,0 +1,8 @@
+function = "clean"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["' a'"]
+note = "left stripping dropped when strip became rstrip"
+
+[strategy]
+s = "st.text(alphabet='ab ', max_size=12)"

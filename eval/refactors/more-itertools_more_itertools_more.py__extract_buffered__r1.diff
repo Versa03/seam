@@ -1,0 +1,12 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5403,8 +5403,7 @@
+     next_to_emit = 0
+ 
+     for index, order in index_and_position:
+-        advance = index - iterator_position
+-        if advance:
++        if advance := index - iterator_position:
+             try:
+                 value = next(islice(iterator, advance - 1, None))
+             except StopIteration:

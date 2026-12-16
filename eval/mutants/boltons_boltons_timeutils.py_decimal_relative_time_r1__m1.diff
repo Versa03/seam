@@ -1,0 +1,33 @@
+--- a/boltons/timeutils.py
++++ b/boltons/timeutils.py
+@@ -199,7 +199,7 @@
+     return unit + 's'
+ 
+ 
+-def decimal_relative_time(d, other=None, ndigits=0, cardinalize=True):
++def decimal_relative_time(d, other=None, ndigits=1, cardinalize=True):
+     """Get a tuple representing the relative time difference between two
+     :class:`~datetime.datetime` objects or one
+     :class:`~datetime.datetime` and now.
+@@ -237,15 +237,15 @@
+         else:
+             other = datetime.now(d.tzinfo)
+     diff = other - d
+-    diff_seconds = timedelta.total_seconds(diff)
++    diff_seconds = diff.total_seconds()
+     abs_diff = abs(diff)
+-    b_idx = bisect.bisect(_BOUND_DELTAS, abs_diff) - 1
+-    bbound, bunit, bname = _BOUNDS[b_idx]
+-    f_diff = diff_seconds / timedelta.total_seconds(bunit)
++    b_idx = bisect.bisect_right(_BOUND_DELTAS, abs_diff) - 1
++    _, bunit, bname = _BOUNDS[b_idx]
++    f_diff = diff_seconds / bunit.total_seconds()
+     rounded_diff = round(f_diff, ndigits)
+     if cardinalize:
+-        return rounded_diff, _cardinalize_time_unit(bname, abs(rounded_diff))
+-    return rounded_diff, bname
++        bname = _cardinalize_time_unit(bname, abs(rounded_diff))
++    return (rounded_diff, bname)
+ 
+ 
+ def relative_time(d, other=None, ndigits=0):

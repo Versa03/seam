@@ -1,0 +1,8 @@
+function = "slugify"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'a  b'"]
+note = "switching split(' ') to split() collapses repeated spaces"
+
+[strategy]
+s = "st.text(alphabet='ab -', max_size=12)"

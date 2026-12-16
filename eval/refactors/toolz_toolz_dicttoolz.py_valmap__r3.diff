@@ -1,0 +1,20 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -81,9 +81,14 @@
+         keymap
+         itemmap
+     """
+-    rv = factory()
+-    rv.update(zip(d.keys(), map(func, d.values())))
+-    return rv
++    result = factory()
++    result.update(
++        zip(
++            d.keys(),
++            map(func, d.values()),
++        )
++    )
++    return result
+ 
+ 
+ def keymap(func, d, factory=dict):

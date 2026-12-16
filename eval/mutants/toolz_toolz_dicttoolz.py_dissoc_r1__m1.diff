@@ -1,0 +1,31 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -212,19 +212,17 @@
+     {'x': 1}
+     """
+     factory = _get_factory(dissoc, kwargs)
+-    d2 = factory()
+-
+-    if len(keys) < len(d) * .6:
+-        d2.update(d)
++    result = factory()
++    if len(keys) <= len(d) * 0.6:
++        result.update(d)
+         for key in keys:
+-            if key in d2:
+-                del d2[key]
++            if key in result:
++                del result[key]
+     else:
+-        remaining = set(d)
+-        remaining.difference_update(keys)
+-        for k in remaining:
+-            d2[k] = d[k]
+-    return d2
++        remaining = set(d).difference(keys)
++        for key in remaining:
++            result[key] = d[key]
++    return result
+ 
+ 
+ def assoc_in(d, keys, value, factory=dict):

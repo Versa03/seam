@@ -1,0 +1,9 @@
+function = "validate_range"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "checks all values with any before returning a copy"
+
+[strategy]
+values = "st.lists(st.integers(0, 11), max_size=8)"
+lo = "st.integers(0, 11)"
+hi = "st.integers(0, 11)"

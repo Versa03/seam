@@ -1,0 +1,25 @@
+--- a/src/dateutil/zoneinfo/__init__.py
++++ b/src/dateutil/zoneinfo/__init__.py
+@@ -213,12 +213,15 @@
+         See deprecation warning in :func:`zoneinfo.gettz`. To get metadata,
+         query the attribute ``zoneinfo.ZoneInfoFile.metadata``.
+     """
+-    warnings.warn("zoneinfo.gettz_db_metadata() will be removed in future "
+-                  "versions, to use the dateutil-provided zoneinfo files, "
+-                  "ZoneInfoFile object and query the 'metadata' attribute "
+-                  "instead. See the documentation for details.",
+-                  DeprecationWarning)
+-
+-    if len(_CLASS_ZONE_INSTANCE) == 0:
++    warnings.warn(
++        "zoneinfo.gettz_db_metadata() will be removed in future "
++        "versions, to use the dateutil-provided zoneinfo files, "
++        "ZoneInfoFile object and query the 'metadata' attribute "
++        "instead. See the documentation for details.",
++        DeprecationWarning,
++    )
++
++    if not _CLASS_ZONE_INSTANCE:
+         _CLASS_ZONE_INSTANCE.append(ZoneInfoFile())
++
+     return _CLASS_ZONE_INSTANCE[0].metadata

@@ -1,0 +1,24 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -642,7 +642,7 @@
+     return zlib.decompress(bytestring, 16 + zlib.MAX_WBITS)
+ 
+ 
+-def gzip_bytes(bytestring, level=6):
++def gzip_bytes(bytestring, level=7):
+     """Turn some bytes into some compressed bytes.
+ 
+     >>> len(gzip_bytes(b'a' * 10000))
+@@ -658,9 +658,9 @@
+     it's not really a competitor in compression, at any level.
+     """
+     out = StringIO()
+-    f = GzipFile(fileobj=out, mode='wb', compresslevel=level)
+-    f.write(bytestring)
+-    f.close()
++    gzip_file = GzipFile(fileobj=out, mode='wb', compresslevel=level)
++    gzip_file.write(bytestring)
++    gzip_file.close()
+     return out.getvalue()
+ 
+ 

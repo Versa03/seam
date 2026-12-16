@@ -1,0 +1,4 @@
+function = "pick_label"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "fills the default label table in place"

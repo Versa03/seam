@@ -1,0 +1,4 @@
+function = "count_positive"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "replaces the counting loop with a generator sum"

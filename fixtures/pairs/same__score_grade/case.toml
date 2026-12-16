@@ -1,0 +1,4 @@
+function = "score_grade"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "replaces the if chain with a cutoff table loop"

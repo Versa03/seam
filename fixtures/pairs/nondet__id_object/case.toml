@@ -1,0 +1,4 @@
+function = "id_object"
+expect = "UNVERIFIABLE"
+reason = "nondeterministic"
+note = "adds the identity of a fresh object"

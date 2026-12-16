@@ -1,0 +1,12 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -183,7 +183,8 @@
+         'puni-puni'
+ 
+     """
+-    return word.replace('_', '-')
++    underscore, dash = "_", "-"
++    return word.replace(underscore, dash)
+ 
+ 
+ def humanize(word: str) -> str:

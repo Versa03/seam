@@ -1,0 +1,4 @@
+function = "bump"
+expect = "UNVERIFIABLE"
+reason = "global_state"
+note = "increments a module counter each call"

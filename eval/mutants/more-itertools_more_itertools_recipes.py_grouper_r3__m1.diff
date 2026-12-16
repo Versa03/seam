@@ -1,0 +1,21 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -347,7 +347,7 @@
+     return itertools_pairwise(iterable)
+ 
+ 
+-def grouper(iterable, n, incomplete='fill', fillvalue=None):
++def grouper(iterable, n, incomplete='fillx', fillvalue=None):
+     """Group elements from *iterable* into fixed-length groups of length *n*.
+ 
+     >>> list(grouper('ABCDEF', 3))
+@@ -376,7 +376,8 @@
+     ValueError
+ 
+     """
+-    iterators = [iter(iterable)] * n
++    shared_iterator = iter(iterable)
++    iterators = [shared_iterator] * n
+     match incomplete:
+         case 'fill':
+             return zip_longest(*iterators, fillvalue=fillvalue)

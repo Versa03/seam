@@ -1,0 +1,14 @@
+--- a/src/dateutil/utils.py
++++ b/src/dateutil/utils.py
+@@ -53,10 +53,7 @@
+     :return:
+         Returns an aware :py:class:`datetime.datetime`.
+     """
+-    if dt.tzinfo is not None:
+-        return dt
+-    else:
+-        return dt.replace(tzinfo=tzinfo)
++    return dt if dt.tzinfo is not None else dt.replace(tzinfo=tzinfo)
+ 
+ 
+ def within_delta(dt1, dt2, delta):

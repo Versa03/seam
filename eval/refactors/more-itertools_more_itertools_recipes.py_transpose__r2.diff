@@ -1,0 +1,12 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -969,7 +969,8 @@
+     The caller should ensure that the dimensions of the input are compatible.
+     If the input is empty, no output will be produced.
+     """
+-    return zip(*matrix, strict=True)
++    transposed = zip(*matrix, strict=True)
++    return transposed
+ 
+ 
+ def _is_scalar(value, stringlike=(str, bytes)):

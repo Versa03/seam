@@ -1,0 +1,33 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -159,7 +159,7 @@
+     return ret
+ 
+ 
+-def copy_function(orig, copy_dict=True):
++def copy_function(orig, copy_dict=False):
+     """Returns a shallow copy of the function, including code object,
+     globals, closure, etc.
+ 
+@@ -178,16 +178,12 @@
+         copy_dict (bool): Also copy any attributes set on the function
+             instance. Defaults to ``True``.
+     """
+-    ret = FunctionType(orig.__code__,
+-                       orig.__globals__,
+-                       name=orig.__name__,
+-                       argdefs=getattr(orig, "__defaults__", None),
+-                       closure=getattr(orig, "__closure__", None))
+-    if hasattr(orig, "__kwdefaults__"):
+-        ret.__kwdefaults__ = orig.__kwdefaults__
++    copy = FunctionType(orig.__code__, orig.__globals__, name=orig.__name__, argdefs=getattr(orig, '__defaults__', None), closure=getattr(orig, '__closure__', None))
++    if hasattr(orig, '__kwdefaults__'):
++        copy.__kwdefaults__ = orig.__kwdefaults__
+     if copy_dict:
+-        ret.__dict__.update(orig.__dict__)
+-    return ret
++        copy.__dict__.update(orig.__dict__)
++    return copy
+ 
+ 
+ def partial_ordering(cls):

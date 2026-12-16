@@ -1,0 +1,4 @@
+function = "to_cents"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "binds the scaled amount before rounding"

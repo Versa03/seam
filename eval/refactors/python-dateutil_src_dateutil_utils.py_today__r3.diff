@@ -1,0 +1,14 @@
+--- a/src/dateutil/utils.py
++++ b/src/dateutil/utils.py
+@@ -19,9 +19,8 @@
+         A :py:class:`datetime.datetime` object representing the current day
+         at midnight.
+     """
+-
+-    dt = datetime.now(tzinfo)
+-    return datetime.combine(dt.date(), time(0, tzinfo=tzinfo))
++    now = datetime.now(tzinfo)
++    return datetime.combine(now.date(), time.min, tzinfo=tzinfo)
+ 
+ 
+ def default_tzinfo(dt, tzinfo):

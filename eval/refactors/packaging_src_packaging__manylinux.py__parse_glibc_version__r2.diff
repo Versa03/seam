@@ -1,0 +1,20 @@
+--- a/src/packaging/_manylinux.py
++++ b/src/packaging/_manylinux.py
+@@ -163,15 +163,14 @@
+     in patched/forked versions of glibc (e.g. Linaro's version of glibc
+     uses version strings like "2.20-2014.11"). See gh-3588.
+     """
+-    m = re.match(r"(?P<major>[0-9]+)\.(?P<minor>[0-9]+)", version_str)
+-    if not m:
++    if not (m := re.match(r"(?P<major>[0-9]+)\.(?P<minor>[0-9]+)", version_str)):
+         warnings.warn(
+             f"Expected glibc version with 2 components major.minor, got: {version_str}",
+             RuntimeWarning,
+             stacklevel=2,
+         )
+         return _GLibCVersion(-1, -1)
+-    return _GLibCVersion(int(m.group("major")), int(m.group("minor")))
++    return _GLibCVersion(int(m["major"]), int(m["minor"]))
+ 
+ 
+ @functools.lru_cache

@@ -1,0 +1,13 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -376,7 +376,9 @@
+     ValueError
+ 
+     """
+-    iterators = [iter(iterable)] * n
++    shared_iterator = iter(iterable)
++    iterators = [shared_iterator] * n
++
+     match incomplete:
+         case 'fill':
+             return zip_longest(*iterators, fillvalue=fillvalue)

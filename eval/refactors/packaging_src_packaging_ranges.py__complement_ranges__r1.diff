@@ -1,0 +1,36 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -205,21 +205,26 @@
+             # first lower always leaves a non-empty gap down to ``-inf``, while a
+             # ``-inf`` lower leaves no leading gap at all.
+             if lower.version is not None:
+-                gap_upper = UpperBound(lower.version, not lower.inclusive)
+-                result.append((NEG_INF, gap_upper))
++                result.append((
++                    NEG_INF,
++                    UpperBound(lower.version, not lower.inclusive),
++                ))
+         else:
+-            gap_lower = LowerBound(prev_upper.version, not prev_upper.inclusive)
+-            gap_upper = UpperBound(lower.version, not lower.inclusive)
+             # Input intervals are canonical (sorted, disjoint, non-touching),
+             # so the gap between two of them always holds at least one version.
+-            result.append((gap_lower, gap_upper))
++            result.append((
++                LowerBound(prev_upper.version, not prev_upper.inclusive),
++                UpperBound(lower.version, not lower.inclusive),
++            ))
+         prev_upper = upper
+ 
+     # The empty-input early return guarantees the loop ran.
+     assert prev_upper is not None
+     if prev_upper.version is not None:
+-        gap_lower = LowerBound(prev_upper.version, not prev_upper.inclusive)
+-        result.append((gap_lower, POS_INF))
++        result.append((
++            LowerBound(prev_upper.version, not prev_upper.inclusive),
++            POS_INF,
++        ))
+ 
+     return result
+ 

@@ -1,0 +1,34 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5397,24 +5397,22 @@
+ 
+ 
+ def _extract_buffered(iterator, index_and_position):
+-    'Arbitrary index order, greedily consumed'
+-    buffer = {}
++    """Arbitrary index order, greedily consumed"""
++    pending = {}
+     iterator_position = -1
+     next_to_emit = 0
+-
+     for index, order in index_and_position:
+         advance = index - iterator_position
+         if advance:
+             try:
+                 value = next(islice(iterator, advance - 1, None))
+             except StopIteration:
+-                raise IndexError(index) from None
++                raise KeyError(index) from None
+             iterator_position = index
+-
+-        buffer[order] = value
+-
+-        while next_to_emit in buffer:
+-            yield buffer.pop(next_to_emit)
++        pending[order] = value
++        while next_to_emit in pending:
++            item = pending.pop(next_to_emit)
++            yield item
+             next_to_emit += 1
+ 
+ 

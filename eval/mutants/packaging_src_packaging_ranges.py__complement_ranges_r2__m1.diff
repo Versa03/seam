@@ -1,0 +1,47 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -191,36 +191,18 @@
+     a trailing gap after the last. Bound inclusivity flips so that
+     complement-of-complement round-trips back to the input.
+     """
+-    if not ranges:
+-        return list(FULL_RANGE)
+-
+     result: list[Interval] = []
+-    prev_upper: UpperBound | None = None
+-
++    previous_upper: UpperBound | None = None
+     for lower, upper in ranges:
+-        if prev_upper is None:
+-            # Leading gap below the first interval. Every range reaching here is
+-            # floor-canonical: ``_canonical_floor`` has already folded an
+-            # inclusive lower at or below ``0.dev0`` into ``-inf``. So a finite
+-            # first lower always leaves a non-empty gap down to ``-inf``, while a
+-            # ``-inf`` lower leaves no leading gap at all.
++        if previous_upper is None:
+             if lower.version is not None:
+-                gap_upper = UpperBound(lower.version, not lower.inclusive)
+-                result.append((NEG_INF, gap_upper))
++                result.append((NEG_INF, UpperBound(lower.version, not lower.inclusive)))
+         else:
+-            gap_lower = LowerBound(prev_upper.version, not prev_upper.inclusive)
+-            gap_upper = UpperBound(lower.version, not lower.inclusive)
+-            # Input intervals are canonical (sorted, disjoint, non-touching),
+-            # so the gap between two of them always holds at least one version.
+-            result.append((gap_lower, gap_upper))
+-        prev_upper = upper
+-
+-    # The empty-input early return guarantees the loop ran.
+-    assert prev_upper is not None
+-    if prev_upper.version is not None:
+-        gap_lower = LowerBound(prev_upper.version, not prev_upper.inclusive)
+-        result.append((gap_lower, POS_INF))
+-
++            result.append((LowerBound(previous_upper.version, not previous_upper.inclusive), UpperBound(lower.version, not lower.inclusive)))
++        previous_upper = upper
++    assert previous_upper is not None
++    if previous_upper.version is not None:
++        result.append((LowerBound(previous_upper.version, not previous_upper.inclusive), POS_INF))
+     return result
+ 
+ 

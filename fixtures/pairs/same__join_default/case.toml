@@ -1,0 +1,4 @@
+function = "join_default"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "builds the joined string with an explicit loop"

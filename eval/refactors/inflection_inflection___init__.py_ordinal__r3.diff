@@ -1,0 +1,26 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -229,14 +229,16 @@
+ 
+     """
+     number = abs(int(number))
+-    if number % 100 in (11, 12, 13):
++    last_two_digits = number % 100
++
++    if last_two_digits in (11, 12, 13):
+         return "th"
+-    else:
+-        return {
+-            1: "st",
+-            2: "nd",
+-            3: "rd",
+-        }.get(number % 10, "th")
++
++    return {
++        1: "st",
++        2: "nd",
++        3: "rd",
++    }.get(last_two_digits % 10, "th")
+ 
+ 
+ def ordinalize(number: int) -> str:

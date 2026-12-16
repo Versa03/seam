@@ -1,0 +1,59 @@
+--- a/src/packaging/_parser.py
++++ b/src/packaging/_parser.py
+@@ -327,42 +327,25 @@
+     version_many = (SPECIFIER (WS? COMMA WS? SPECIFIER)*)?
+     """
+     if tokenizer.position == len(tokenizer.source):
+-        return ""
+-    specifier_set = _try_parse_specifier_set(tokenizer)
+-    if specifier_set is not None:
+-        return specifier_set
+-
+-    parsed_specifiers = ""
+-    while tokenizer.check("SPECIFIER"):
++        return ''
++    parsed_specifiers = ''
++    while tokenizer.check('SPECIFIER'):
+         span_start = tokenizer.position
+         specifier = tokenizer.read().text
+         parsed_specifiers += specifier
+-        if tokenizer.check("VERSION_PREFIX_TRAIL", peek=True):
+-            message = ".* suffix can only be used with `==` or `!=` operators"
+-            if specifier.startswith("!=") or (
+-                specifier.startswith("==") and not specifier.startswith("===")
+-            ):
+-                message = (
+-                    ".* suffix cannot be used with pre-release, post-release, "
+-                    "dev or local versions"
+-                )
+-            tokenizer.raise_syntax_error(
+-                message,
+-                span_start=span_start,
+-                span_end=tokenizer.position + 1,
+-            )
+-        if tokenizer.check("VERSION_LOCAL_LABEL_TRAIL", peek=True):
+-            tokenizer.raise_syntax_error(
+-                "Local version label can only be used with `==` or `!=` operators",
+-                span_start=span_start,
+-                span_end=tokenizer.position,
+-            )
+-        tokenizer.consume("WS")
+-        if not tokenizer.check("COMMA"):
++        if tokenizer.check('VERSION_PREFIX_TRAIL', peek=True):
++            if specifier.startswith('!=') or (specifier.startswith('==') and (not specifier.startswith('==='))):
++                message = '.* suffix cannot be used with pre-release, post-release, dev or local versions'
++            else:
++                message = '.* suffix can only be used with `==` or `!=` operators'
++            tokenizer.raise_syntax_error(message, span_start=span_start, span_end=tokenizer.position + 1)
++        if tokenizer.check('VERSION_LOCAL_LABEL_TRAIL', peek=True):
++            tokenizer.raise_syntax_error('Local version label can only be used with `==` or `!=` operators', span_start=span_start, span_end=tokenizer.position)
++        tokenizer.consume('WS')
++        if not tokenizer.check('COMMA'):
+             break
+         parsed_specifiers += tokenizer.read().text
+-        tokenizer.consume("WS")
+-
++        tokenizer.consume('WS')
+     return parsed_specifiers
+ 
+ 

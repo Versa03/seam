@@ -1,0 +1,27 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -321,19 +321,18 @@
+     """
+     _repr = kw.pop('repr', repr)
+     if kw:
+-        raise TypeError('unexpected keyword args: %r' % ', '.join(kw.keys()))
++        raise TypeError(f"unexpected keyword args: {', '.join(kw.keys())!r}")
++
+     kwargs = kwargs or {}
+     a_text = ', '.join([_repr(a) for a in args])
++
+     if isinstance(kwargs, dict):
+         kwarg_items = [(k, kwargs[k]) for k in sorted(kwargs)]
+     else:
+         kwarg_items = kwargs
++
+     kw_text = ', '.join([f'{k}={_repr(v)}' for k, v in kwarg_items])
+-
+-    all_args_text = a_text
+-    if all_args_text and kw_text:
+-        all_args_text += ', '
+-    all_args_text += kw_text
++    all_args_text = ', '.join(part for part in (a_text, kw_text) if part)
+ 
+     return f'{name}({all_args_text})'
+ 

@@ -1,0 +1,14 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5134,10 +5134,8 @@
+     >>> list(chain(it_1, it_2))
+     [1, 2, 3, 4, 2, 3, 4]
+     """
+-    try:
++    with suppress(*exceptions):
+         yield from iterable
+-    except exceptions:
+-        return
+ 
+ 
+ def filter_map(func, iterable):

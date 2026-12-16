@@ -1,0 +1,4 @@
+function = "half_floor"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "routes the floor division through a remainder term"

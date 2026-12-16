@@ -1,0 +1,50 @@
+--- a/slugify/_legacy.py
++++ b/slugify/_legacy.py
+@@ -80,27 +80,34 @@
+     legacy implementation; otherwise it is a plain cut.
+     """
+     string = string.strip(separator)
+-    if not max_length:
++
++    if not max_length or len(string) < max_length:
+         return string
+-    if len(string) < max_length:
+-        return string
++
+     if not word_boundary:
+         return string[:max_length].strip(separator)
++
+     if separator not in string:
+         return string[:max_length]
+-    truncated = ''
++
++    truncated = ""
+     for word in string.split(separator):
+-        if word:
+-            next_len = len(truncated) + len(word)
+-            if next_len < max_length:
+-                truncated += '{}{}'.format(word, separator)
+-            elif next_len == max_length:
+-                truncated += '{}'.format(word)
+-                break
+-            elif save_order:
+-                break
++        if not word:
++            continue
++
++        next_length = len(truncated) + len(word)
++
++        if next_length < max_length:
++            truncated += f"{word}{separator}"
++        elif next_length == max_length:
++            truncated += word
++            break
++        elif save_order:
++            break
++
+     if not truncated:
+         truncated = string[:max_length]
++
+     return truncated.strip(separator)
+ 
+ 

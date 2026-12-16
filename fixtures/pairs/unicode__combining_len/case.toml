@@ -1,0 +1,8 @@
+function = "length"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'e\u0301'"]
+note = "length now counts composed code points instead of raw code points"
+
+[strategy]
+s = "st.sampled_from(['e\u0301', '\u00e9', 'ab'])"

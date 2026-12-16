@@ -1,0 +1,5 @@
+function = "C.s"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["1"]
+note = "static method triples instead of doubling"

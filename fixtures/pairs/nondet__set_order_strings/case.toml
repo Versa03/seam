@@ -1,0 +1,4 @@
+function = "first_items"
+expect = "UNVERIFIABLE"
+reason = "nondeterministic"
+note = "lists a set of derived strings in set order"

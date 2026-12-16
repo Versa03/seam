@@ -1,0 +1,7 @@
+function = "validate_user"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "uses explicit length checks and concatenation"
+
+[strategy]
+name = "st.text(alphabet='ab ', max_size=10)"

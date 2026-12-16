@@ -1,0 +1,8 @@
+function = "nearest"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["2.5"]
+note = "round-half-up replaced by banker's rounding"
+
+[strategy]
+x = "st.one_of(st.just(2.5), st.just(-2.5), st.floats(allow_nan=False, min_value=-10, max_value=10))"

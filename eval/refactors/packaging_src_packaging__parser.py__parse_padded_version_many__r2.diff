@@ -1,0 +1,18 @@
+--- a/src/packaging/_parser.py
++++ b/src/packaging/_parser.py
+@@ -287,11 +287,12 @@
+     padded_version_many = WS? version_many WS?
+     """
+     tokenizer.consume("WS")
+-    parsed_specifiers = _parse_version_many(tokenizer)
+-    # With the default rules, version_many consumes its trailing whitespace.
++    specifiers = _parse_version_many(tokenizer)
++    # version_many already consumes its trailing whitespace
++    # under the default rules.
+     if tokenizer.rules is not DEFAULT_RULES:
+         tokenizer.consume("WS")
+-    return parsed_specifiers
++    return specifiers
+ 
+ 
+ def _try_parse_specifier_set(tokenizer: Tokenizer) -> SpecifierSet | None:

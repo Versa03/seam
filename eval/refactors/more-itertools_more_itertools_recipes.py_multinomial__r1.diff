@@ -1,0 +1,14 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1331,7 +1331,10 @@
+     Reference:  https://en.wikipedia.org/wiki/Multinomial_theorem
+ 
+     """
+-    return prod(map(comb, accumulate(counts), counts))
++    return prod(
++        comb(total, count)
++        for total, count in zip(accumulate(counts), counts)
++    )
+ 
+ 
+ def _running_median_minheap_and_maxheap(iterator):  # pragma: no cover

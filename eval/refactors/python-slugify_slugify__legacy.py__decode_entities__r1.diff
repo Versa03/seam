@@ -1,0 +1,37 @@
+--- a/slugify/_legacy.py
++++ b/slugify/_legacy.py
+@@ -31,19 +31,31 @@
+ 
+ 
+ def _decode_entities(text: str, entities: bool, decimal: bool, hexadecimal: bool) -> str:
++    def replace_named(match: re.Match[str]) -> str:
++        return chr(name2codepoint[match[1]])
++
++    def replace_decimal(match: re.Match[str]) -> str:
++        return chr(int(match[1]))
++
++    def replace_hexadecimal(match: re.Match[str]) -> str:
++        return chr(int(match[1], 16))
++
+     if entities:
+-        text = CHAR_ENTITY_PATTERN.sub(lambda m: chr(name2codepoint[m.group(1)]), text)
++        text = CHAR_ENTITY_PATTERN.sub(replace_named, text)
++
+     if decimal:
+         # Legacy substitution is all-or-nothing for each numeric reference kind.
+         try:
+-            text = DECIMAL_PATTERN.sub(lambda m: chr(int(m.group(1))), text)
++            text = DECIMAL_PATTERN.sub(replace_decimal, text)
+         except (ValueError, OverflowError):
+             pass
++
+     if hexadecimal:
+         try:
+-            text = HEX_PATTERN.sub(lambda m: chr(int(m.group(1), 16)), text)
++            text = HEX_PATTERN.sub(replace_hexadecimal, text)
+         except (ValueError, OverflowError):
+             pass
++
+     return text
+ 
+ 

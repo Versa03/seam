@@ -1,0 +1,19 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -272,13 +272,12 @@
+ 
+ 
+ def strip_iter(iterable, strip_value=None):
+-    """Strips values from the beginning and end of an iterable. Stripped items
+-    will match the value of the argument strip_value. Functionality is
+-    analogous to that of the method str.strip. Returns a generator.
++    """Strip matching values from both ends of an iterable.
++
++    Analogous to ``str.strip``; returns a generator.
+ 
+     >>> list(strip_iter(['Fu', 'Foo', 'Bar', 'Bam', 'Fu'], 'Fu'))
+     ['Foo', 'Bar', 'Bam']
+-
+     """
+     return rstrip_iter(lstrip_iter(iterable, strip_value), strip_value)
+ 

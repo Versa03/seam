@@ -1,0 +1,21 @@
+--- a/toolz/functoolz.py
++++ b/toolz/functoolz.py
+@@ -650,7 +650,7 @@
+ 
+ 
+ def compose(*funcs):
+-    """ Compose functions to operate in series.
++    """Compose functions to operate in series.
+ 
+     Returns a function that applies other functions in sequence.
+ 
+@@ -671,8 +671,7 @@
+         return identity
+     if len(funcs) == 1:
+         return funcs[0]
+-    else:
+-        return Compose(funcs)
++    return Compose(funcs)
+ 
+ 
+ def compose_left(*funcs):

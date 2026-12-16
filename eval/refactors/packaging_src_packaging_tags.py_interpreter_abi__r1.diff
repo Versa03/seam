@@ -1,0 +1,18 @@
+--- a/src/packaging/tags.py
++++ b/src/packaging/tags.py
+@@ -984,9 +984,12 @@
+     This typically acts as the :attr:`~Tag.abi` tag of the most specific tag
+     for the running interpreter.
+     """
+-    if interpreter_name() == "cp":
+-        return next(iter(_cpython_abis(sys.version_info[:2])))
+-    return next(iter(_generic_abi()))
++    abis = (
++        _cpython_abis(sys.version_info[:2])
++        if interpreter_name() == "cp"
++        else _generic_abi()
++    )
++    return next(iter(abis))
+ 
+ 
+ def sys_tags(*, warn: bool = False) -> Iterator[Tag]:

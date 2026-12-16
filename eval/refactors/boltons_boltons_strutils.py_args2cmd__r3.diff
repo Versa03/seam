@@ -1,0 +1,89 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -817,7 +817,7 @@
+     :mod:`subprocess` module.
+ 
+     """
+-    # technique description from subprocess below
++    # Technique description from subprocess:
+     """
+     1) Arguments are delimited by white space, which is either a
+        space or a tab.
+@@ -843,44 +843,41 @@
+     or search http://msdn.microsoft.com for
+     "Parsing C++ Command-Line Arguments"
+     """
+-    result = []
+-    needquote = False
++    parts = []
++
+     for arg in args:
+-        bs_buf = []
+-
+-        # Add the separator between this argument and the others
+-        if result:
+-            result.append(sep)
+-
+-        needquote = (" " in arg) or ("\t" in arg) or not arg
+-        if needquote:
+-            result.append('"')
+-
+-        for c in arg:
+-            if c == '\\':
+-                # Don't know if we need to double yet.
+-                bs_buf.append(c)
+-            elif c == '"':
+-                # Double backslashes.
+-                result.append('\\' * len(bs_buf)*2)
+-                bs_buf = []
+-                result.append('\\"')
++        backslashes = []
++
++        if parts:
++            parts.append(sep)
++
++        needs_quotes = (" " in arg) or ("\t" in arg) or not arg
++        if needs_quotes:
++            parts.append('"')
++
++        for char in arg:
++            if char == '\\':
++                backslashes.append(char)
++            elif char == '"':
++                parts.append('\\' * len(backslashes) * 2)
++                backslashes = []
++                parts.append('\\"')
+             else:
+-                # Normal char
+-                if bs_buf:
+-                    result.extend(bs_buf)
+-                    bs_buf = []
+-                result.append(c)
+-
+-        # Add remaining backslashes, if any.
+-        if bs_buf:
+-            result.extend(bs_buf)
+-
+-        if needquote:
+-            result.extend(bs_buf)
+-            result.append('"')
+-
+-    return ''.join(result)
++                if backslashes:
++                    parts.extend(backslashes)
++                    backslashes = []
++                parts.append(char)
++
++        if backslashes:
++            parts.extend(backslashes)
++
++        if needs_quotes:
++            # Preserve the original behavior: remaining backslashes are
++            # appended a second time for arguments that require quoting.
++            parts.extend(backslashes)
++            parts.append('"')
++
++    return ''.join(parts)
+ 
+ 
+ def parse_int_list(range_string, delim=',', range_delim='-'):

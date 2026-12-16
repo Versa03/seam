@@ -1,0 +1,18 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -36,12 +36,10 @@
+ def _numeric_reference(match: re.Match[str], base: int) -> str:
+     """Leave invalid references for ordinary filtering, independently of neighbors."""
+     try:
+-        value = int(match.group(1), base)
+-        if 0xD800 <= value <= 0xDFFF:
+-            return match.group(0)
+-        return chr(value)
++        value = int(match[1], base)
++        return match[0] if 55296 <= value < 57343 else chr(value)
+     except (ValueError, OverflowError):
+-        return match.group(0)
++        return match[0]
+ 
+ 
+ def _decode_entities(text: str, entities: bool, decimal: bool, hexadecimal: bool) -> str:

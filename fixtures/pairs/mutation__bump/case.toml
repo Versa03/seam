@@ -1,0 +1,7 @@
+function = "bump"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "loop index renamed; the in-place mutation is unchanged"
+
+[strategy]
+xs = "st.lists(st.integers(min_value=-50, max_value=50), max_size=6)"

@@ -1,0 +1,4 @@
+function = "pair_sums"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "collects adjacent pairs before scaling their sums"

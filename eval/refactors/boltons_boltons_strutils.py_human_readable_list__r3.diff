@@ -1,0 +1,13 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -1326,7 +1326,9 @@
+     if len(items) == 2:
+         return f'{items[0]} {conjunction} {items[1]}'
+ 
+-    return f'{delimiter.join(items[:-1])}{delimiter if oxford else " "}{conjunction} {items[-1]}'
++    joined_items = delimiter.join(items[:-1])
++    separator = delimiter if oxford else ' '
++    return f'{joined_items}{separator}{conjunction} {items[-1]}'
+ 
+ 
+ 

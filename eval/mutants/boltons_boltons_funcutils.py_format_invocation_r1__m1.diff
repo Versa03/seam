@@ -1,0 +1,34 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -307,7 +307,7 @@
+ partial = CachedInstancePartial
+ 
+ 
+-def format_invocation(name='', args=(), kwargs=None, **kw):
++def format_invocation(name='x', args=(), kwargs=None, **kw):
+     """Given a name, positional arguments, and keyword arguments, format
+     a basic Python-style function call.
+ 
+@@ -321,7 +321,7 @@
+     """
+     _repr = kw.pop('repr', repr)
+     if kw:
+-        raise TypeError('unexpected keyword args: %r' % ', '.join(kw.keys()))
++        raise TypeError(f"unexpected keyword args: {', '.join(kw.keys())!r}")
+     kwargs = kwargs or {}
+     a_text = ', '.join([_repr(a) for a in args])
+     if isinstance(kwargs, dict):
+@@ -329,12 +329,7 @@
+     else:
+         kwarg_items = kwargs
+     kw_text = ', '.join([f'{k}={_repr(v)}' for k, v in kwarg_items])
+-
+-    all_args_text = a_text
+-    if all_args_text and kw_text:
+-        all_args_text += ', '
+-    all_args_text += kw_text
+-
++    all_args_text = ', '.join((part for part in (a_text, kw_text) if part))
+     return f'{name}({all_args_text})'
+ 
+ 

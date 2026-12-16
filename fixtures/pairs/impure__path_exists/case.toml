@@ -1,0 +1,4 @@
+function = "path_exists"
+expect = "UNVERIFIABLE"
+reason = "io_static"
+note = "binds the existence check before calling it"

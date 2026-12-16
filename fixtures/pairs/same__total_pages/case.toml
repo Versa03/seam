@@ -1,0 +1,4 @@
+function = "total_pages"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "computes page count from quotient and remainder"

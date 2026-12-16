@@ -1,0 +1,21 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -1424,13 +1424,13 @@
+ 
+ def _windowed_running_mean(iterator, n):
+     window = deque()
+-    running_sum = 0
++    window_sum = 0
+     for value in iterator:
+         window.append(value)
+-        running_sum += value
+-        if len(window) > n:
+-            running_sum -= window.popleft()
+-        yield running_sum / len(window)
++        window_sum += value
++        if len(window) >= n:
++            window_sum -= window.popleft()
++        yield (window_sum / len(window))
+ 
+ 
+ def running_mean(iterable, *, maxlen=None):

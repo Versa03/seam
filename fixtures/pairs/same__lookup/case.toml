@@ -1,0 +1,4 @@
+function = "lookup"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "reads the value once through get and tests for None"

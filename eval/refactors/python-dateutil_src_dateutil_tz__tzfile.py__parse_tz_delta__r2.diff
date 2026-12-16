@@ -1,0 +1,28 @@
+--- a/src/dateutil/tz/_tzfile.py
++++ b/src/dateutil/tz/_tzfile.py
+@@ -999,16 +999,18 @@
+     # regular expression to find the section to parse.
+     assert match is not None, tz_delta
+ 
+-    h, m, s = (int(v or 0) for v in map(match.group, ("h", "m", "s")))
+-
+-    total = h * 3600 + m * 60 + s
+-
+-    if h > 24:
+-        raise ValueError("Offset hours must be in [0, 24]: %s" % tz_delta)
++    hours = int(match.group("h"))
++    minutes = int(match.group("m") or 0)
++    seconds = int(match.group("s") or 0)
++
++    total = hours * 3600 + minutes * 60 + seconds
++
++    if hours > 24:
++        raise ValueError(f"Offset hours must be in [0, 24]: {tz_delta}")
+ 
+     # Yes, +5 maps to an offset of -5h
+     if match.group("sign") != "-":
+-        total *= -1
++        total = -total
+ 
+     return total
+ 

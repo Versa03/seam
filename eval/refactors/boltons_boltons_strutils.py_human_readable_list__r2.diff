@@ -1,0 +1,18 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -1317,13 +1317,12 @@
+     if not items:
+         return ''
+ 
+-    delimiter = delimiter and delimiter.strip() + ' '
++    delimiter = delimiter.strip() + ' ' if delimiter else delimiter
+     conjunction = conjunction.strip()
+ 
+     if len(items) == 1:
+         return items[0]
+-
+-    if len(items) == 2:
++    elif len(items) == 2:
+         return f'{items[0]} {conjunction} {items[1]}'
+ 
+     return f'{delimiter.join(items[:-1])}{delimiter if oxford else " "}{conjunction} {items[-1]}'

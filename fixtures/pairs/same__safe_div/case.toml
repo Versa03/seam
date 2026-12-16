@@ -1,0 +1,4 @@
+function = "safe_div"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "spells the zero test as a float literal"

@@ -1,0 +1,33 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -263,7 +263,7 @@
+     return "{}{}".format(number, ordinal(number))
+ 
+ 
+-def parameterize(string: str, separator: str = '-') -> str:
++def parameterize(string: str, separator: str='-') -> str:
+     """
+     Replace special characters in a string so that it may be used as part of a
+     'pretty' URL.
+@@ -275,16 +275,12 @@
+ 
+     """
+     string = transliterate(string)
+-    # Turn unwanted chars into the separator
+-    string = re.sub(r"(?i)[^a-z0-9\-_]+", lambda match: separator, string)
++    string = re.sub('[^a-z0-9\\-_]+', lambda _: separator, string, flags=re.IGNORECASE)
+     if separator:
+-        re_sep = re.escape(separator)
+-        # No more than one of the separator in a row.
+-        string = re.sub(r'%s{2,}' % re_sep, lambda match: separator, string)
+-        # Remove leading/trailing separator.
+-        string = re.sub(r"(?i)^{sep}|{sep}$".format(sep=re_sep), '', string)
+-
+-    return string.lower()
++        escaped_separator = re.escape(separator)
++        string = re.sub(f'{escaped_separator}{{2,}}', lambda _: separator, string)
++        string = re.sub(f'^{escaped_separator}|{escaped_separator}$', '', string, flags=re.IGNORECASE)
++    return string.casefold()
+ 
+ 
+ def pluralize(word: str) -> str:

@@ -1,0 +1,4 @@
+function = "double_it"
+expect = "UNVERIFIABLE"
+reason = "import_failed"
+note = "new module imports a missing module"

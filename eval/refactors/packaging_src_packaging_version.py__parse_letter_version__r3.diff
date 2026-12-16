@@ -1,0 +1,31 @@
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -1142,21 +1142,16 @@
+     letter: str | None, number: str | bytes | SupportsInt | None
+ ) -> tuple[str, int] | None:
+     if letter:
+-        # We normalize any letters to their lower case form
+-        letter = letter.lower()
+-
+-        # We consider some words to be alternate spellings of other words and
+-        # in those cases we want to normalize the spellings to our preferred
+-        # spelling.
+-        letter = _LETTER_NORMALIZATION.get(letter, letter)
+-
+-        # We consider there to be an implicit 0 in a pre-release if there is
+-        # not a numeral associated with it.
++        # Normalize any letters to lower case, preferring our canonical
++        # spelling for alternate spellings of the same word.
++        letter = _LETTER_NORMALIZATION.get(letter.lower(), letter.lower())
++
++        # A pre-release with no numeral has an implicit 0.
+         return letter, int(number or 0)
+ 
+     if number:
+-        # We assume if we are given a number, but we are not given a letter
+-        # then this is using the implicit post release syntax (e.g. 1.0-1)
++        # A number with no letter uses the implicit post release syntax
++        # (e.g. 1.0-1).
+         return "post", int(number)
+ 
+     return None

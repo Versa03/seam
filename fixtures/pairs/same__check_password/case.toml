@@ -1,0 +1,7 @@
+function = "check_password"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "flips the mixed case test and swaps the returns"
+
+[strategy]
+pw = "st.one_of(st.text(alphabet='aAbBß ', max_size=12), st.text(alphabet='ß', min_size=8, max_size=40))"

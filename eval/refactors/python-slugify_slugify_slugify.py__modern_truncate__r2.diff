@@ -1,0 +1,99 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -106,7 +106,13 @@
+     return ''.join(chars)
+ 
+ 
+-def _modern_truncate(text: str, max_length: int, word_boundary: bool, separator: str, save_order: bool) -> str:
++def _modern_truncate(
++    text: str,
++    max_length: int,
++    word_boundary: bool,
++    separator: str,
++    save_order: bool,
++) -> str:
+     """Budget internal dash-separated tokens before mapping output delimiters.
+ 
+     Output delimiters may also occur in words; never strip or split emitted text.
+@@ -114,50 +120,70 @@
+     """
+     if max_length <= 0:
+         return text.replace(DEFAULT_SEPARATOR, separator)
++
+     output_length = len(text) + text.count(DEFAULT_SEPARATOR) * (len(separator) - 1)
+     if output_length <= max_length:
+         return text.replace(DEFAULT_SEPARATOR, separator)
++
+     tokens = text.split(DEFAULT_SEPARATOR)
++
+     if word_boundary:
+         words: list[str] = []
+         length = 0
+         previous_index = 0
+-        first_word = True
++        is_first_word = True
++
+         for index, word in enumerate(tokens):
+             if not word:
+                 continue
++
+             # Keep the full delimiter run attached to each retained word.
+             # Skipping an oversized first word must not add a leading delimiter.
+-            delimiter = separator * (index - previous_index) if words or first_word else ''
++            delimiter = (
++                separator * (index - previous_index)
++                if words or is_first_word
++                else ""
++            )
+             previous_index = index
+-            first_word = False
+-            next_length = length + len(delimiter) + len(word)
+-            if next_length <= max_length:
++            is_first_word = False
++
++            candidate_length = length + len(delimiter) + len(word)
++            if candidate_length <= max_length:
+                 words.append(delimiter + word)
+-                length = next_length
++                length = candidate_length
+             elif save_order:
+                 break
++
+         if words:
+-            return ''.join(words)
++            return "".join(words)
++
+     # A hard cut may shorten a word but must not emit a partial/trailing delimiter.
+     parts: list[str] = []
+     length = 0
+     previous_index = 0
++
+     for index, word in enumerate(tokens):
+         if not word:
+             continue
++
+         # Keep repeated delimiters with the next nonempty word until it fits.
+         delimiter = separator * (index - previous_index)
+         remaining = max_length - length - len(delimiter)
+         if remaining <= 0:
+             break
++
+         # A cut must not leave an invisible joiner dangling at the end.
+-        parts.append(delimiter + word[:remaining].rstrip(''.join(WORD_JOINERS)))
+-        length += len(delimiter) + min(len(word), remaining)
++        parts.append(
++            delimiter + word[:remaining].rstrip("".join(WORD_JOINERS))
++        )
++        consumed = min(len(word), remaining)
++        length += len(delimiter) + consumed
+         previous_index = index
+-        if len(word) > remaining:
++
++        if consumed < len(word):
+             break
+-    return ''.join(parts)
++
++    return "".join(parts)
+ 
+ 
+ def _custom_regex(regex_pattern: re.Pattern[str] | str | None) -> re.Pattern[str] | str | None:

@@ -1,0 +1,12 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -280,7 +280,8 @@
+     ['Foo', 'Bar', 'Bam']
+ 
+     """
+-    return rstrip_iter(lstrip_iter(iterable, strip_value), strip_value)
++    left_stripped = lstrip_iter(iterable, strip_value)
++    return rstrip_iter(left_stripped, strip_value)
+ 
+ 
+ def chunked(src, size, count=None, **kw):

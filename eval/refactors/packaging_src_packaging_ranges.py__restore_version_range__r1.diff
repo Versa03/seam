@@ -1,0 +1,24 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -2458,11 +2458,17 @@
+     ],
+ ) -> VersionRange:
+     bounds, pre_region, admit, reject, admit_arbitrary, prereleases = state
++
++    bounds_intervals = _intervals_from_state(bounds)
++    admit_set = frozenset(admit)
++    reject_set = frozenset(reject)
++    pre_region_intervals = _intervals_from_state(pre_region)
++
+     return cls._build(
+-        _intervals_from_state(bounds),
+-        frozenset(admit),
+-        frozenset(reject),
++        bounds_intervals,
++        admit_set,
++        reject_set,
+         admit_arbitrary,
+-        pre_region=_intervals_from_state(pre_region),
++        pre_region=pre_region_intervals,
+         prereleases_configured=prereleases,
+     )

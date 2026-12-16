@@ -1,0 +1,8 @@
+function = "magnitude"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["-0.0"]
+note = "abs rewritten as a conditional; negative zero is no longer normalized"
+
+[strategy]
+x = "st.one_of(st.just(-0.0), st.just(0.0), st.floats(allow_nan=False, min_value=-100, max_value=100))"

@@ -1,0 +1,4 @@
+function = "object_ids"
+expect = "UNVERIFIABLE"
+reason = "nondeterministic"
+note = "lists identities in set iteration order"

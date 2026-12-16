@@ -1,0 +1,32 @@
+--- a/slugify/special.py
++++ b/slugify/special.py
+@@ -2,20 +2,17 @@
+ 
+ 
+ def add_uppercase_char(char_list: list[tuple[str, str]]) -> list[tuple[str, str]]:
+-    """ Given a replacement char list, this adds uppercase chars to the list """
++    """Given a replacement char list, this adds uppercase chars to the list."""
++    insertions: list[tuple[str, str]] = []
+ 
+-    # Collect additions to avoid modifying input during iteration
+-    # and ensure atomicity on error
+-    insertions = []
+-    for item in char_list:
+-        char, xlate = item
+-        upper_dict = char.upper(), xlate.capitalize()
+-        if upper_dict not in char_list and char != upper_dict[0]:
+-            insertions.append(upper_dict)
++    for char, xlate in char_list:
++        upper_char = char.upper()
++        upper_pair = (upper_char, xlate.capitalize())
++        if upper_pair not in char_list and char != upper_char:
++            insertions.append(upper_pair)
+ 
+-    # Apply all insertions to original list (maintains documented in-place modification)
+-    for upper_dict in insertions:
+-        char_list.insert(0, upper_dict)
++    for upper_pair in insertions:
++        char_list.insert(0, upper_pair)
+ 
+     return char_list
+ 

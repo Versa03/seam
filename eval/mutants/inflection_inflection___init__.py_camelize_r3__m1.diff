@@ -1,0 +1,24 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -147,7 +147,7 @@
+         ))
+ 
+ 
+-def camelize(string: str, uppercase_first_letter: bool = True) -> str:
++def camelize(string: str, uppercase_first_letter: bool=False) -> str:
+     """
+     Convert strings to CamelCase.
+ 
+@@ -168,10 +168,9 @@
+         strings to UpperCamelCase. If set to `False` :func:`camelize` produces
+         lowerCamelCase. Defaults to `True`.
+     """
+-    if uppercase_first_letter:
+-        return re.sub(r"(?:^|_)(.)", lambda m: m.group(1).upper(), string)
+-    else:
++    if not uppercase_first_letter:
+         return string[:1].lower() + camelize(string)[1:]
++    return re.sub('(?:^|_)(.)', lambda match: match.group(1).upper(), string)
+ 
+ 
+ def dasherize(word: str) -> str:

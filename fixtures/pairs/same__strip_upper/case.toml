@@ -1,0 +1,4 @@
+function = "strip_upper"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "binds the stripped text before uppercasing"

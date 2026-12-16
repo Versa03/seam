@@ -1,0 +1,4 @@
+function = "clamp_low"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the lower bound test with a tightened threshold"

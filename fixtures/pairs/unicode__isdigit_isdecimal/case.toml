@@ -1,0 +1,8 @@
+function = "numeric"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'\u00b2'"]
+note = "isdigit replaced by isdecimal; superscripts are now rejected"
+
+[strategy]
+s = "st.sampled_from(['\u00b2', '2', '\u00bd', 'x', '\u56db'])"

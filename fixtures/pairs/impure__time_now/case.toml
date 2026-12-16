@@ -1,0 +1,4 @@
+function = "time_now"
+expect = "UNVERIFIABLE"
+reason = "time_or_random"
+note = "adds the input to the current epoch second"

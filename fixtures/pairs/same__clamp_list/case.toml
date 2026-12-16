@@ -1,0 +1,4 @@
+function = "clamp_list"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "turns the append loop into a conditional comprehension"

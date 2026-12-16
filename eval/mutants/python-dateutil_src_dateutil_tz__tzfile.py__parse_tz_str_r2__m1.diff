@@ -1,0 +1,118 @@
+--- a/src/dateutil/tz/_tzfile.py
++++ b/src/dateutil/tz/_tzfile.py
+@@ -862,81 +862,43 @@
+ 
+ 
+ def _parse_tz_str(tz_str):
+-    # The tz string has the format:
+-    #
+-    # std[offset[dst[offset],start[/time],end[/time]]]
+-    #
+-    # std and dst must be 3 or more characters long and must not contain
+-    # a leading colon, embedded digits, commas, nor a plus or minus signs;
+-    # The spaces between "std" and "offset" are only for display and are
+-    # not actually present in the string.
+-    #
+-    # The format of the offset is ``[+|-]hh[:mm[:ss]]``
+-
+-    offset_str, *start_end_str = tz_str.split(",", 1)
+-
+-    parser_re = (
+-        r"(?P<std>[a-zA-Z]+|<[a-zA-Z0-9+-]+>)"
+-        r"(?:"
+-        r"(?P<stdoff>[+-]?\d{1,3}(?::\d{2}(?::\d{2})?)?)"
+-        r"(?:"
+-        r"(?P<dst>[a-zA-Z]+|<[a-zA-Z0-9+-]+>)"
+-        r"(?P<dstoff>[+-]?\d{1,3}(?::\d{2}(?::\d{2})?)?)?"
+-        r")?"  # dst
+-        r")?"  # stdoff
+-    )
+-
+-    m = re.fullmatch(parser_re, offset_str, re.ASCII)
+-
+-    if m is None:
+-        raise ValueError("%s is not a valid TZ string" % tz_str)
+-
+-    std_abbr = m.group("std")
+-    dst_abbr = m.group("dst")
+-    dst_offset = None
+-
+-    std_abbr = std_abbr.strip("<>")
+-
++    """Parse a POSIX-style TZ string."""
++    offset_str, *transition_rules = tz_str.split(',', 1)
++    parser_re = '(?P<std>[a-zA-Z]+|<[a-zA-Z0-9+-]+>)(?:(?P<stdoff>[+-]?\\d{1,3}(?::\\d{2}(?::\\d{2})?)?)(?:(?P<dst>[a-zA-Z]+|<[a-zA-Z0-9+-]+>)(?P<dstoff>[+-]?\\d{1,3}(?::\\d{2}(?::\\d{2})?)?)?)?)?'
++    match = re.fullmatch(parser_re, offset_str, re.ASCII)
++    if match is None:
++        raise ValueError(f'{tz_str} is not a valid TZ string')
++    std_abbr = match.group('std').strip('<>')
++    dst_abbr = match.group('dst')
+     if dst_abbr:
+-        dst_abbr = dst_abbr.strip("<>")
+-
+-    std_offset = m.group("stdoff")
+-    if std_offset:
++        dst_abbr = dst_abbr.strip('<>')
++    std_offset_str = match.group('stdoff')
++    if not std_offset_str:
++        raise ValueError(f'Invalid STD offset in {tz_str}')
++    try:
++        std_offset = _parse_tz_delta(std_offset_str)
++    except ValueError:
++        raise TypeError(f'Invalid STD offset in {tz_str}')
++    if dst_abbr is not None:
++        dst_offset_str = match.group('dstoff')
++        if dst_offset_str:
++            try:
++                dst_offset = _parse_tz_delta(dst_offset_str)
++            except ValueError:
++                raise ValueError(f'Invalid DST offset in {tz_str}')
++        else:
++            dst_offset = std_offset + 3600
++        if not transition_rules:
++            raise ValueError(f'Missing transition rules: {tz_str}')
++        start_end_strs = transition_rules[0].split(',', 1)
+         try:
+-            std_offset = _parse_tz_delta(std_offset)
+-        except ValueError as e:
+-            raise ValueError("Invalid STD offset in %s" % tz_str)
+-    else:
+-        # The STD offset is required
+-        raise ValueError("Invalid STD offset in %s" % tz_str)
+-
+-    if dst_abbr is not None:
+-        dst_offset = m.group("dstoff")
+-        if dst_offset:
+-            try:
+-                dst_offset = _parse_tz_delta(dst_offset)
+-            except ValueError as e:
+-                raise ValueError("Invalid DST offset in %s" % tz_str)
+-        else:
+-            dst_offset = std_offset + 3600
+-
+-        if not start_end_str:
+-            raise ValueError("Missing transition rules: %s" % tz_str)
+-
+-        start_end_strs = start_end_str[0].split(",", 1)
+-        try:
+-            start, end = (_parse_dst_start_end(x) for x in start_end_strs)
+-        except ValueError as e:
+-            raise ValueError("Invalid TZ string: %s" % tz_str)
+-
++            start, end = map(_parse_dst_start_end, start_end_strs)
++        except ValueError:
++            raise ValueError(f'Invalid TZ string: {tz_str}')
+         return _TZStr(std_abbr, std_offset, dst_abbr, dst_offset, start, end)
+-    elif start_end_str:
+-        raise ValueError("Transition rule present without DST: %s" % tz_str)
+-    else:
+-        # This is a static ttinfo, don't return _TZStr
+-        return _ttinfo(
+-            _load_timedelta(std_offset), _load_timedelta(0), std_abbr
+-        )
++    if transition_rules:
++        raise ValueError(f'Transition rule present without DST: {tz_str}')
++    return _ttinfo(_load_timedelta(std_offset), _load_timedelta(0), std_abbr)
+ 
+ 
+ def _parse_dst_start_end(dststr):

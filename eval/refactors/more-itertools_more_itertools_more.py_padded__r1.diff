@@ -1,0 +1,40 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1804,24 +1804,23 @@
+ 
+     """
+     iterator = iter(iterable)
+-    iterator_with_repeat = chain(iterator, repeat(fillvalue))
++    padded_iterator = chain(iterator, repeat(fillvalue))
+ 
+     if n is None:
+-        return iterator_with_repeat
+-    elif n < 1:
+-        raise ValueError('n must be at least 1')
+-    elif next_multiple:
+-
+-        def slice_generator():
++        return padded_iterator
++
++    if n < 1:
++        raise ValueError("n must be at least 1")
++
++    if next_multiple:
++        def chunks():
+             for first in iterator:
+                 yield (first,)
+-                yield islice(iterator_with_repeat, n - 1)
+-
+-        # While elements exist produce slices of size n
+-        return chain.from_iterable(slice_generator())
+-    else:
+-        # Ensure the first batch is at least size n then iterate
+-        return chain(islice(iterator_with_repeat, n), iterator)
++                yield islice(padded_iterator, n - 1)
++
++        return chain.from_iterable(chunks())
++
++    return chain(islice(padded_iterator, n), iterator)
+ 
+ 
+ def repeat_each(iterable, n=2):

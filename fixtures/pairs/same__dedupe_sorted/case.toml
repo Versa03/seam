@@ -1,0 +1,7 @@
+function = "dedupe_sorted"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "collects cleaned words into a set before sorting"
+
+[strategy]
+words = "st.lists(st.text(alphabet='aAbBß ', max_size=8), max_size=10)"

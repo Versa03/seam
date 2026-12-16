@@ -1,0 +1,40 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -75,27 +75,31 @@
+         if arg in annotations:
+             result += ': ' + formatannotation(annotations[arg])
+         return result
++
+     specs = []
+-    if defaults:
+-        firstdefault = len(args) - len(defaults)
++    firstdefault = len(args) - len(defaults) if defaults else None
++
+     for i, arg in enumerate(args):
+         spec = formatargandannotation(arg)
+         if defaults and i >= firstdefault:
+-            spec = spec + formatvalue(defaults[i - firstdefault])
++            spec += formatvalue(defaults[i - firstdefault])
+         specs.append(spec)
++
+     if varargs is not None:
+         specs.append(formatvarargs(formatargandannotation(varargs)))
+-    else:
+-        if kwonlyargs:
+-            specs.append('*')
++    elif kwonlyargs:
++        specs.append('*')
++
+     if kwonlyargs:
+         for kwonlyarg in kwonlyargs:
+             spec = formatargandannotation(kwonlyarg)
+             if kwonlydefaults and kwonlyarg in kwonlydefaults:
+                 spec += formatvalue(kwonlydefaults[kwonlyarg])
+             specs.append(spec)
++
+     if varkw is not None:
+         specs.append(formatvarkw(formatargandannotation(varkw)))
++
+     result = '(' + ', '.join(specs) + ')'
+     if 'return' in annotations:
+         result += formatreturns(formatannotation(annotations['return']))

@@ -1,0 +1,4 @@
+function = "grade_band"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "inverts the grade thresholds while keeping the bands"

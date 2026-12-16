@@ -1,0 +1,14 @@
+--- a/src/packaging/_manylinux.py
++++ b/src/packaging/_manylinux.py
+@@ -97,8 +97,9 @@
+     # https://github.com/python/cpython/blob/fcf1d003bf4f0100c/Lib/platform.py#L175-L183
+     try:
+         # Should be a string like "glibc 2.17".
+-        version_string: str | None = os.confstr("CS_GNU_LIBC_VERSION")
+-        assert version_string is not None
++        version_string = os.confstr("CS_GNU_LIBC_VERSION")
++        if version_string is None:
++            return None
+         _, version = version_string.rsplit()
+     except (AssertionError, AttributeError, OSError, ValueError):
+         # os.confstr() or CS_GNU_LIBC_VERSION not available (or a bad value)...

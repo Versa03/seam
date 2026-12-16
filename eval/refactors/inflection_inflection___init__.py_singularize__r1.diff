@@ -1,0 +1,22 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -330,13 +330,16 @@
+         'CamelOctopus'
+ 
+     """
+-    for inflection in UNCOUNTABLES:
+-        if re.search(r'(?i)\b(%s)\Z' % inflection, word):
+-            return word
++    if any(
++        re.search(r"(?i)\b(%s)\Z" % inflection, word)
++        for inflection in UNCOUNTABLES
++    ):
++        return word
+ 
+     for rule, replacement in SINGULARS:
+         if re.search(rule, word):
+             return re.sub(rule, replacement, word)
++
+     return word
+ 
+ 

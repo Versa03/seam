@@ -1,0 +1,5 @@
+function = "scale"
+expect = "NO_DIVERGENCE_FOUND"
+note = "both versions loop only at seven and agree elsewhere"
+[strategy]
+n = "st.integers(0, 1000)"

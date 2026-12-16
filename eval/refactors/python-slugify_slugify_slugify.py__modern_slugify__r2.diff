@@ -1,0 +1,100 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -198,32 +198,49 @@
+         raise TypeError(f"max_length must be an int, not {type(max_length).__name__}")
+     if not isinstance(separator, str):
+         raise TypeError(f"separator must be str, not {type(separator).__name__}")
++
+     if not isinstance(text, str):
+-        if not isinstance(text, (bytes, bytearray)):
+-            raise TypeError(f'text must be str, bytes or bytearray, not {type(text).__name__}')
+-        text = text.decode('utf-8', 'ignore')
+-    if replacement_stage not in ('both', 'pre', 'post'):
++        if isinstance(text, (bytes, bytearray)):
++            text = text.decode("utf-8", "ignore")
++        else:
++            raise TypeError(
++                f"text must be str, bytes or bytearray, not {type(text).__name__}"
++            )
++
++    if replacement_stage not in ("both", "pre", "post"):
+         raise ValueError("replacement_stage must be 'both', 'pre' or 'post'")
+-    if backend not in ('auto', 'text-unidecode', 'unidecode', 'anyascii'):
+-        raise ValueError("backend must be 'auto', 'text-unidecode', 'unidecode' or 'anyascii'")
++    if backend not in ("auto", "text-unidecode", "unidecode", "anyascii"):
++        raise ValueError(
++            "backend must be 'auto', 'text-unidecode', 'unidecode' or 'anyascii'"
++        )
+ 
+     # Materialize rules once: consumption of an iterator would affect output.
+-    rules = tuple((old, new) for old, new in replacements) if replacements else ()
+-    if rules and replacement_stage in ('both', 'pre'):
++    rules = (
++        tuple((old, new) for old, new in replacements)
++        if replacements
++        else ()
++    )
++
++    if rules and replacement_stage in ("both", "pre"):
+         for old, new in rules:
+             text = text.replace(old, new)
+ 
+     text = _decode_entities(text, entities, decimal, hexadecimal)
+     text = QUOTE_PATTERN.sub(DEFAULT_SEPARATOR, text)
++
+     if allow_unicode:
+-        text = unicodedata.normalize('NFKC', text)
++        text = unicodedata.normalize("NFKC", text)
+     else:
+-        text = _transliterate(unicodedata.normalize('NFKD', text), backend)
+-    text = unicodedata.normalize('NFKC' if allow_unicode else 'NFKD', text)
++        text = _transliterate(unicodedata.normalize("NFKD", text), backend)
++
++    text = unicodedata.normalize("NFKC" if allow_unicode else "NFKD", text)
++
+     if lowercase:
+         text = text.lower()
+-    text = QUOTE_PATTERN.sub('', text)
+-    text = NUMBERS_PATTERN.sub('', text)
++
++    text = QUOTE_PATTERN.sub("", text)
++    text = NUMBERS_PATTERN.sub("", text)
++
+     pattern = _custom_regex(regex_pattern)
+     if pattern:
+         text = re.sub(pattern, DEFAULT_SEPARATOR, text)
+@@ -231,16 +248,30 @@
+         text = _replace_disallowed_unicode(text)
+     else:
+         text = DISALLOWED_CHARS_PATTERN.sub(DEFAULT_SEPARATOR, text)
+-    text = DUPLICATE_DASH_PATTERN.sub(DEFAULT_SEPARATOR, text).strip(DEFAULT_SEPARATOR)
++
++    text = DUPLICATE_DASH_PATTERN.sub(DEFAULT_SEPARATOR, text).strip(
++        DEFAULT_SEPARATOR
++    )
+ 
+     if stopwords:
+         excluded = {word.lower() if lowercase else word for word in stopwords}
+-        text = DEFAULT_SEPARATOR.join(word for word in text.split(DEFAULT_SEPARATOR) if word not in excluded)
+-    if rules and replacement_stage in ('both', 'post'):
++        text = DEFAULT_SEPARATOR.join(
++            word
++            for word in text.split(DEFAULT_SEPARATOR)
++            if word not in excluded
++        )
++
++    if rules and replacement_stage in ("both", "post"):
+         for old, new in rules:
+             text = text.replace(old, new)
+ 
+-    return _modern_truncate(text, max_length, word_boundary, separator, save_order)
++    return _modern_truncate(
++        text,
++        max_length,
++        word_boundary,
++        separator,
++        save_order,
++    )
+ 
+ 
+ def slugify(

@@ -1,0 +1,52 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -243,25 +243,7 @@
+     return _modern_truncate(text, max_length, word_boundary, separator, save_order)
+ 
+ 
+-def slugify(
+-    text: str | bytes | bytearray,
+-    entities: bool = True,
+-    decimal: bool = True,
+-    hexadecimal: bool = True,
+-    max_length: int = 0,
+-    word_boundary: bool = False,
+-    separator: str = DEFAULT_SEPARATOR,
+-    save_order: bool = False,
+-    stopwords: Iterable[str] = (),
+-    regex_pattern: re.Pattern[str] | str | None = None,
+-    lowercase: bool = True,
+-    replacements: Iterable[Iterable[str]] = (),
+-    allow_unicode: bool = False,
+-    *,
+-    replacement_stage: ReplacementStage = 'both',
+-    backend: Backend = 'auto',
+-    algorithm: Algorithm = 'legacy',
+-) -> str:
++def slugify(text: str | bytes | bytearray, entities: bool=True, decimal: bool=True, hexadecimal: bool=True, max_length: int=0, word_boundary: bool=False, separator: str=DEFAULT_SEPARATOR, save_order: bool=False, stopwords: Iterable[str]=(), regex_pattern: re.Pattern[str] | str | None=None, lowercase: bool=True, replacements: Iterable[Iterable[str]]=(), allow_unicode: bool=False, *, replacement_stage: ReplacementStage='both', backend: Backend='auto', algorithm: Algorithm='legacy') -> str:
+     """Make a slug with the legacy output pipeline by default, permanently.
+ 
+     algorithm='legacy' (the default) dispatches to the frozen legacy pipeline in
+@@ -277,15 +259,10 @@
+     installed Unidecode, falling back to text-unidecode; explicit choices do not
+     fall back. All new controls are keyword-only.
+     """
+-    if algorithm not in ('legacy', 'modern'):
+-        raise ValueError("algorithm must be 'legacy' or 'modern'")
+-    if algorithm == 'legacy':
+-        return _legacy_slugify(
+-            text, entities, decimal, hexadecimal, max_length, word_boundary,
+-            separator, save_order, stopwords, regex_pattern, lowercase,
+-            replacements, allow_unicode,
+-            replacement_stage=replacement_stage, backend=backend)
+-    return _modern_slugify(
+-        text, entities, decimal, hexadecimal, max_length, word_boundary,
+-        separator, save_order, stopwords, regex_pattern, lowercase,
+-        replacements, allow_unicode, replacement_stage, backend)
++    match algorithm:
++        case 'legacy':
++            return _legacy_slugify(text, entities, decimal, hexadecimal, max_length, word_boundary, separator, save_order, stopwords, regex_pattern, lowercase, replacements, allow_unicode, replacement_stage=replacement_stage, backend=backend)
++        case 'modern':
++            return _modern_slugify(text, entities, decimal, hexadecimal, max_length, word_boundary, separator, save_order, stopwords, regex_pattern, lowercase, replacements, allow_unicode, replacement_stage, backend)
++        case _:
++            raise TypeError("algorithm must be 'legacy' or 'modern'")

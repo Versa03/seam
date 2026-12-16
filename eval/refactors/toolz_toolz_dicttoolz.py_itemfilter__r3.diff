@@ -1,0 +1,19 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -174,12 +174,12 @@
+         valfilter
+         itemmap
+     """
+-    rv = factory()
++    result = factory()
+     for item in d.items():
+         if predicate(item):
+-            k, v = item
+-            rv[k] = v
+-    return rv
++            key, value = item
++            result[key] = value
++    return result
+ 
+ 
+ def assoc(d, key, value, factory=dict):

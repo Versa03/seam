@@ -1,0 +1,7 @@
+function = "strip_accents"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "normalization extracted into a local; the result is unchanged"
+
+[strategy]
+s = "st.text(alphabet='abc\u00e9\u00ef', max_size=12)"

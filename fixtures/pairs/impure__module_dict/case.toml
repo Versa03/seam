@@ -1,0 +1,4 @@
+function = "put"
+expect = "UNVERIFIABLE"
+reason = "global_state"
+note = "writes into a module level dict"

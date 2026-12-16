@@ -1,0 +1,4 @@
+function = "maybe_upper"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "splits the falsy guard into None and empty checks"

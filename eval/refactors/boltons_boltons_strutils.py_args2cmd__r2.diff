@@ -1,0 +1,112 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -817,67 +817,61 @@
+     :mod:`subprocess` module.
+ 
+     """
+-    # technique description from subprocess below
+-    """
+-    1) Arguments are delimited by white space, which is either a
+-       space or a tab.
+-
+-    2) A string surrounded by double quotation marks is
+-       interpreted as a single argument, regardless of white space
+-       contained within.  A quoted string can be embedded in an
+-       argument.
+-
+-    3) A double quotation mark preceded by a backslash is
+-       interpreted as a literal double quotation mark.
+-
+-    4) Backslashes are interpreted literally, unless they
+-       immediately precede a double quotation mark.
+-
+-    5) If backslashes immediately precede a double quotation mark,
+-       every pair of backslashes is interpreted as a literal
+-       backslash.  If the number of backslashes is odd, the last
+-       backslash escapes the next double quotation mark as
+-       described in rule 3.
+-
+-    See http://msdn.microsoft.com/en-us/library/17w5ykft.aspx
+-    or search http://msdn.microsoft.com for
+-    "Parsing C++ Command-Line Arguments"
+-    """
++    # Technique description from subprocess below:
++    #
++    # 1) Arguments are delimited by white space, which is either a
++    #    space or a tab.
++    #
++    # 2) A string surrounded by double quotation marks is
++    #    interpreted as a single argument, regardless of white space
++    #    contained within.  A quoted string can be embedded in an
++    #    argument.
++    #
++    # 3) A double quotation mark preceded by a backslash is
++    #    interpreted as a literal double quotation mark.
++    #
++    # 4) Backslashes are interpreted literally, unless they
++    #    immediately precede a double quotation mark.
++    #
++    # 5) If backslashes immediately precede a double quotation mark,
++    #    every pair of backslashes is interpreted as a literal
++    #    backslash.  If the number of backslashes is odd, the last
++    #    backslash escapes the next double quotation mark as
++    #    described in rule 3.
++    #
++    # See http://msdn.microsoft.com/en-us/library/17w5ykft.aspx
++    # or search http://msdn.microsoft.com for
++    # "Parsing C++ Command-Line Arguments"
+     result = []
+-    needquote = False
+-    for arg in args:
+-        bs_buf = []
+-
+-        # Add the separator between this argument and the others
+-        if result:
++    for arg_index, arg in enumerate(args):
++        # Add the separator between this argument and the others.
++        if arg_index:
+             result.append(sep)
+ 
+-        needquote = (" " in arg) or ("\t" in arg) or not arg
++        needquote = ' ' in arg or '\t' in arg or not arg
+         if needquote:
+             result.append('"')
+ 
+-        for c in arg:
+-            if c == '\\':
++        backslashes = []
++        for char in arg:
++            if char == '\\':
+                 # Don't know if we need to double yet.
+-                bs_buf.append(c)
+-            elif c == '"':
++                backslashes.append(char)
++            elif char == '"':
+                 # Double backslashes.
+-                result.append('\\' * len(bs_buf)*2)
+-                bs_buf = []
++                result.append('\\' * (len(backslashes) * 2))
++                backslashes = []
+                 result.append('\\"')
+             else:
+-                # Normal char
+-                if bs_buf:
+-                    result.extend(bs_buf)
+-                    bs_buf = []
+-                result.append(c)
++                # Normal char.
++                result.extend(backslashes)
++                backslashes = []
++                result.append(char)
+ 
+         # Add remaining backslashes, if any.
+-        if bs_buf:
+-            result.extend(bs_buf)
+-
++        result.extend(backslashes)
+         if needquote:
+-            result.extend(bs_buf)
++            result.extend(backslashes)
+             result.append('"')
+ 
+     return ''.join(result)

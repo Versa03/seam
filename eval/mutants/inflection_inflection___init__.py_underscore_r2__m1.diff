@@ -1,0 +1,16 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -421,10 +421,9 @@
+         'IoError'
+ 
+     """
+-    word = re.sub(r"([A-Z])(?=[A-Z][a-z])", r'\1_', word)
+-    word = re.sub(r"([a-z\d])([A-Z])", r'\1_\2', word)
+-    word = word.replace("-", "_")
+-    return word.lower()
++    word = re.sub('([A-Z])(?=[A-Z][a-z])', '\\1_', word)
++    word = re.sub('([a-z\\d])([A-Z])', '\\1_\\2', word)
++    return word.replace('-', '_').casefold()
+ 
+ 
+ _irregular('person', 'people')

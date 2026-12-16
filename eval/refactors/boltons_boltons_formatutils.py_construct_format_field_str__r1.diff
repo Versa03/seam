@@ -1,0 +1,23 @@
+--- a/boltons/formatutils.py
++++ b/boltons/formatutils.py
+@@ -86,14 +86,14 @@
+     String Formatting for more info.
+     """
+     if fname is None:
+-        return ''
+-    ret = '{' + fname
++        return ""
++
++    result = "{" + fname
+     if conv:
+-        ret += '!' + conv
++        result += "!" + conv
+     if fspec:
+-        ret += ':' + fspec
+-    ret += '}'
+-    return ret
++        result += ":" + fspec
++    return result + "}"
+ 
+ 
+ def split_format_str(fstr):

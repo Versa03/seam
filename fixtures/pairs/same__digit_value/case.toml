@@ -1,0 +1,7 @@
+function = "digit_value"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "returns from the positive lookup branch"
+
+[strategy]
+ch = "st.text(alphabet='ivxq \\t\\n\\r\\f\\v', min_size=1, max_size=5)"

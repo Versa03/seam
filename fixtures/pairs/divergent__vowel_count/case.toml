@@ -1,0 +1,8 @@
+function = "vowels"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'y'"]
+note = "y added to the vowel set"
+
+[strategy]
+s = "st.text(alphabet='aeiouyxyz', max_size=12)"

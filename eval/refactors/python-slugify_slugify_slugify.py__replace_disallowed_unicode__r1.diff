@@ -1,0 +1,44 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -88,22 +88,32 @@
+     """
+     if text.isascii():  # No marks or joiners possible: keep the fast C regex path.
+         return DISALLOWED_UNICODE_CHARS_PATTERN.sub(DEFAULT_SEPARATOR, text)
++
+     chars: list[str] = []
+     in_word = False
+-    last = len(text) - 1
++    last_index = len(text) - 1
++
+     for index, char in enumerate(text):
+         if char.isalnum():  # Same definition as str-pattern \w, minus '_'.
+             in_word = True
+-        elif in_word and _is_combining_mark(char):
+-            pass
+-        elif in_word and char in WORD_JOINERS and index < last and (
+-                text[index + 1].isalnum() or _is_combining_mark(text[index + 1])):
+-            pass
+         else:
+-            in_word = False
+-            char = DEFAULT_SEPARATOR
++            continues_word = in_word and (
++                _is_combining_mark(char)
++                or (
++                    char in WORD_JOINERS
++                    and index < last_index
++                    and (
++                        text[index + 1].isalnum()
++                        or _is_combining_mark(text[index + 1])
++                    )
++                )
++            )
++            if not continues_word:
++                in_word = False
++                char = DEFAULT_SEPARATOR
+         chars.append(char)
+-    return ''.join(chars)
++
++    return "".join(chars)
+ 
+ 
+ def _modern_truncate(text: str, max_length: int, word_boundary: bool, separator: str, save_order: bool) -> str:

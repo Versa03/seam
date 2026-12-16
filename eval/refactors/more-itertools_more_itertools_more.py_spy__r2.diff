@@ -1,0 +1,13 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1280,8 +1280,8 @@
+         [1, 2, 3, 4, 5]
+ 
+     """
+-    p, q = tee(iterable)
+-    return take(n, q), p
++    head, tail = tee(iterable)
++    return take(n, tail), head
+ 
+ 
+ def interleave(*iterables):

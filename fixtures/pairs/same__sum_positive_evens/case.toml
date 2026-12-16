@@ -1,0 +1,4 @@
+function = "sum_positive_evens"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "replaces the accumulation loop with a generator sum"

@@ -1,0 +1,13 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -342,8 +342,8 @@
+ 
+ def tableize(word: str) -> str:
+     """
+-    Create the name of a table like Rails does for models to table names. This
+-    method uses the :func:`pluralize` method on the last word in the string.
++    Create the name of a table like Rails does for models to table names.
++    This uses :func:`pluralize` on the last word in the string.
+ 
+     Examples::
+ 

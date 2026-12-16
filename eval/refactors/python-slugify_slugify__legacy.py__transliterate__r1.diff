@@ -1,0 +1,35 @@
+--- a/slugify/_legacy.py
++++ b/slugify/_legacy.py
+@@ -48,21 +48,23 @@
+ 
+ 
+ def _transliterate(text: str, backend: Backend) -> str:
+-    # Non-behavioral: every backend maps 7-bit ASCII to itself, so skip importing one.
++    # Every backend maps 7-bit ASCII to itself, so avoid importing one.
+     if text.isascii():
+         return text
+-    if backend == 'auto':
++
++    if backend == "auto":
+         try:
+-            module = import_module('unidecode')
++            module = import_module("unidecode")
+         except ModuleNotFoundError as error:
+-            if error.name != 'unidecode':
++            if error.name != "unidecode":
+                 raise
+-            module = import_module('text_unidecode')
++            module = import_module("text_unidecode")
+     else:
+-        module = import_module(backend.replace('-', '_'))
+-    # These third-party modules share a string-to-string API; some are untyped.
+-    result: str = getattr(module, 'anyascii' if backend == 'anyascii' else 'unidecode')(text)
+-    return result
++        module = import_module(backend.replace("-", "_"))
++
++    # Third-party modules share a string-to-string API; some are untyped.
++    function_name = "anyascii" if backend == "anyascii" else "unidecode"
++    return getattr(module, function_name)(text)
+ 
+ 
+ def smart_truncate(

@@ -1,0 +1,24 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -103,7 +103,7 @@
+ 
+ 
+ def itemmap(func, d, factory=dict):
+-    """ Apply function to items of dictionary
++    """Apply function to items of dictionary.
+ 
+     >>> accountids = {"Alice": 10, "Bob": 20}
+     >>> itemmap(reversed, accountids)  # doctest: +SKIP
+@@ -113,9 +113,9 @@
+         keymap
+         valmap
+     """
+-    rv = factory()
+-    rv.update(map(func, d.items()))
+-    return rv
++    result = factory()
++    result.update(map(func, d.items()))
++    return result
+ 
+ 
+ def valfilter(predicate, d, factory=dict):

@@ -1,0 +1,12 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5149,8 +5149,7 @@
+     [1, 2, 3]
+     """
+     for x in iterable:
+-        y = func(x)
+-        if y is not None:
++        if (y := func(x)) is not None:
+             yield y
+ 
+ 

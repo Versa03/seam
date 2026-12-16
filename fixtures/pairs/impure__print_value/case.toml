@@ -1,0 +1,4 @@
+function = "print_value"
+expect = "UNVERIFIABLE"
+reason = "io_static"
+note = "prints the input then returns the doubled value"

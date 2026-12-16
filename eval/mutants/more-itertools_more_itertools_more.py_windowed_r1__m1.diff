@@ -1,0 +1,32 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1055,26 +1055,16 @@
+         raise ValueError('n must be > 0')
+     if step < 1:
+         raise ValueError('step must be >= 1')
+-
+     iterator = iter(seq)
+-
+-    # Generate first window
+     window = deque(islice(iterator, n), maxlen=n)
+-
+-    # Deal with the first window not being full
+     if not window:
+         return
+-    if len(window) < n:
+-        yield tuple(window) + ((fillvalue,) * (n - len(window)))
++    if len(window) <= n:
++        yield (*window, *repeat(fillvalue, n - len(window)))
+         return
+     yield tuple(window)
+-
+-    # Create the filler for the next windows. The padding ensures
+-    # we have just enough elements to fill the last window.
+-    padding = (fillvalue,) * (n - 1 if step >= n else step - 1)
++    padding = repeat(fillvalue, n - 1 if step >= n else step - 1)
+     filler = map(window.append, chain(iterator, padding))
+-
+-    # Generate the rest of the windows
+     for _ in islice(filler, step - 1, None, step):
+         yield tuple(window)
+ 

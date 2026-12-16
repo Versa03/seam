@@ -1,0 +1,23 @@
+--- a/boltons/setutils.py
++++ b/boltons/setutils.py
+@@ -591,14 +591,12 @@
+ 
+ 
+ def _norm_args_notimplemented(other):
+-    '''normalize args and return NotImplemented (for overloaded operators)'''
+-    if type(other) in (set, frozenset):
+-        inc, exc = other, None
+-    elif type(other) is _ComplementSet:
+-        inc, exc = other._included, other._excluded
+-    else:
+-        return NotImplemented, None
+-    return inc, exc
++    """Normalize args and return NotImplemented (for overloaded operators)."""
++    if isinstance(other, _ComplementSet):
++        return (other._included, other._excluded)
++    if isinstance(other, (set, frozenset)):
++        return (other, None)
++    return (NotImplemented, None)
+ 
+ 
+ class _ComplementSet:

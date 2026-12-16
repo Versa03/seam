@@ -1,0 +1,15 @@
+--- a/src/packaging/tags.py
++++ b/src/packaging/tags.py
+@@ -985,8 +985,10 @@
+     for the running interpreter.
+     """
+     if interpreter_name() == "cp":
+-        return next(iter(_cpython_abis(sys.version_info[:2])))
+-    return next(iter(_generic_abi()))
++        abis = _cpython_abis(sys.version_info[:2])
++    else:
++        abis = _generic_abi()
++    return next(iter(abis))
+ 
+ 
+ def sys_tags(*, warn: bool = False) -> Iterator[Tag]:

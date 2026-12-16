@@ -1,0 +1,7 @@
+function = "first_nonempty"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "spells out the empty list and stripped word checks"
+
+[strategy]
+words = "st.lists(st.text(alphabet='ab ', max_size=6), max_size=8)"

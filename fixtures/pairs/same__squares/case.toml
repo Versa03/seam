@@ -1,0 +1,7 @@
+function = "squares"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "loop rewritten as comprehension with unchanged results"
+
+[strategy]
+xs = "st.lists(st.integers(min_value=-100, max_value=100), max_size=10)"

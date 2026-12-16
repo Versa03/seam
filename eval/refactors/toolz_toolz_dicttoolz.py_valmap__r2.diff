@@ -1,0 +1,24 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -71,7 +71,7 @@
+ 
+ 
+ def valmap(func, d, factory=dict):
+-    """ Apply function to values of dictionary
++    """Apply function to values of dictionary.
+ 
+     >>> bills = {"Alice": [20, 15, 30], "Bob": [10, 35]}
+     >>> valmap(sum, bills)  # doctest: +SKIP
+@@ -81,9 +81,9 @@
+         keymap
+         itemmap
+     """
+-    rv = factory()
+-    rv.update(zip(d.keys(), map(func, d.values())))
+-    return rv
++    result = factory()
++    result.update(zip(d.keys(), map(func, d.values())))
++    return result
+ 
+ 
+ def keymap(func, d, factory=dict):

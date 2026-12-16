@@ -1,0 +1,8 @@
+function = "strip_prefix"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "guards the empty prefix case explicitly"
+
+[strategy]
+text = "st.one_of(st.text(alphabet='ab_ ', max_size=12), st.text(alphabet='ab_ ', max_size=8).map(lambda t: 'pre_' + t))"
+prefix = "st.text(alphabet='ab_ ', max_size=4)"

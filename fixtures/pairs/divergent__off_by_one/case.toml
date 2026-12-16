@@ -1,0 +1,8 @@
+function = "tail_sum"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["3"]
+note = "range endpoint changed from n to n + 1"
+
+[strategy]
+n = "st.integers(min_value=0, max_value=20)"

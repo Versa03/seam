@@ -1,0 +1,29 @@
+--- a/boltons/funcutils.py
++++ b/boltons/funcutils.py
+@@ -178,15 +178,19 @@
+         copy_dict (bool): Also copy any attributes set on the function
+             instance. Defaults to ``True``.
+     """
+-    ret = FunctionType(orig.__code__,
+-                       orig.__globals__,
+-                       name=orig.__name__,
+-                       argdefs=getattr(orig, "__defaults__", None),
+-                       closure=getattr(orig, "__closure__", None))
+-    if hasattr(orig, "__kwdefaults__"):
+-        ret.__kwdefaults__ = orig.__kwdefaults__
++    ret = FunctionType(
++        orig.__code__,
++        orig.__globals__,
++        name=orig.__name__,
++        argdefs=getattr(orig, "__defaults__", None),
++        closure=getattr(orig, "__closure__", None),
++    )
++
++    ret.__kwdefaults__ = getattr(orig, "__kwdefaults__", None)
++
+     if copy_dict:
+         ret.__dict__.update(orig.__dict__)
++
+     return ret
+ 
+ 

@@ -1,0 +1,6 @@
+function = "double_positive"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "changes the zero guard and doubles by addition"
+[strategy]
+x = "st.integers(0, 200)"

@@ -1,0 +1,23 @@
+--- a/src/dateutil/zoneinfo/__init__.py
++++ b/src/dateutil/zoneinfo/__init__.py
+@@ -153,16 +153,10 @@
+ 
+     .. versionadded:: 2.6
+     """
+-    if new_instance:
+-        zif = None
+-    else:
+-        zif = getattr(get_zonefile_instance, '_cached_instance', None)
+-
+-    if zif is None:
+-        zif = ZoneInfoFile()
+-
+-        get_zonefile_instance._cached_instance = zif
+-
++    if not new_instance:
++        cached = getattr(get_zonefile_instance, '_cached_instance', None)
++    zif = ZoneInfoFile()
++    get_zonefile_instance._cached_instance = zif
+     return zif
+ 
+ 

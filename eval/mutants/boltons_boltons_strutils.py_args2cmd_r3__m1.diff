@@ -1,0 +1,114 @@
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -804,12 +804,12 @@
+     return sep.join(ret_list)
+ 
+ 
+-def args2cmd(args, sep=' '):
+-    r"""Return a shell-escaped string version of *args*, separated by
++def args2cmd(args, sep=' x'):
++    """Return a shell-escaped string version of *args*, separated by
+     *sep*, using the same rules as the Microsoft C runtime.
+ 
+     >>> print(args2cmd(['aa', '[bb]', "cc'cc", 'dd"dd']))
+-    aa [bb] cc'cc dd\"dd
++    aa [bb] cc'cc dd\\"dd
+ 
+     As you can see, escaping is through backslashing and not quoting,
+     and double quotes are the only special character. See the comment
+@@ -817,70 +817,33 @@
+     :mod:`subprocess` module.
+ 
+     """
+-    # technique description from subprocess below
+-    """
+-    1) Arguments are delimited by white space, which is either a
+-       space or a tab.
+-
+-    2) A string surrounded by double quotation marks is
+-       interpreted as a single argument, regardless of white space
+-       contained within.  A quoted string can be embedded in an
+-       argument.
+-
+-    3) A double quotation mark preceded by a backslash is
+-       interpreted as a literal double quotation mark.
+-
+-    4) Backslashes are interpreted literally, unless they
+-       immediately precede a double quotation mark.
+-
+-    5) If backslashes immediately precede a double quotation mark,
+-       every pair of backslashes is interpreted as a literal
+-       backslash.  If the number of backslashes is odd, the last
+-       backslash escapes the next double quotation mark as
+-       described in rule 3.
+-
+-    See http://msdn.microsoft.com/en-us/library/17w5ykft.aspx
+-    or search http://msdn.microsoft.com for
+-    "Parsing C++ Command-Line Arguments"
+-    """
+-    result = []
+-    needquote = False
++    '\n    1) Arguments are delimited by white space, which is either a\n       space or a tab.\n\n    2) A string surrounded by double quotation marks is\n       interpreted as a single argument, regardless of white space\n       contained within.  A quoted string can be embedded in an\n       argument.\n\n    3) A double quotation mark preceded by a backslash is\n       interpreted as a literal double quotation mark.\n\n    4) Backslashes are interpreted literally, unless they\n       immediately precede a double quotation mark.\n\n    5) If backslashes immediately precede a double quotation mark,\n       every pair of backslashes is interpreted as a literal\n       backslash.  If the number of backslashes is odd, the last\n       backslash escapes the next double quotation mark as\n       described in rule 3.\n\n    See http://msdn.microsoft.com/en-us/library/17w5ykft.aspx\n    or search http://msdn.microsoft.com for\n    "Parsing C++ Command-Line Arguments"\n    '
++    parts = []
+     for arg in args:
+-        bs_buf = []
+-
+-        # Add the separator between this argument and the others
+-        if result:
+-            result.append(sep)
+-
+-        needquote = (" " in arg) or ("\t" in arg) or not arg
+-        if needquote:
+-            result.append('"')
+-
+-        for c in arg:
+-            if c == '\\':
+-                # Don't know if we need to double yet.
+-                bs_buf.append(c)
+-            elif c == '"':
+-                # Double backslashes.
+-                result.append('\\' * len(bs_buf)*2)
+-                bs_buf = []
+-                result.append('\\"')
++        backslashes = []
++        if parts:
++            parts.append(sep)
++        needs_quotes = ' ' in arg or '\t' in arg or (not arg)
++        if needs_quotes:
++            parts.append('"')
++        for char in arg:
++            if char == '\\':
++                backslashes.append(char)
++            elif char == '"':
++                parts.append('\\' * len(backslashes) * 2)
++                backslashes = []
++                parts.append('\\"')
+             else:
+-                # Normal char
+-                if bs_buf:
+-                    result.extend(bs_buf)
+-                    bs_buf = []
+-                result.append(c)
+-
+-        # Add remaining backslashes, if any.
+-        if bs_buf:
+-            result.extend(bs_buf)
+-
+-        if needquote:
+-            result.extend(bs_buf)
+-            result.append('"')
+-
+-    return ''.join(result)
++                if backslashes:
++                    parts.extend(backslashes)
++                    backslashes = []
++                parts.append(char)
++        if backslashes:
++            parts.extend(backslashes)
++        if needs_quotes:
++            parts.extend(backslashes)
++            parts.append('"')
++    return ''.join(parts)
+ 
+ 
+ def parse_int_list(range_string, delim=',', range_delim='-'):

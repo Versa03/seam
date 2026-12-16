@@ -1,0 +1,8 @@
+function = "countdown"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["3"]
+note = "lower bound changed from 1 to 0; one extra item is yielded"
+
+[strategy]
+n = "st.integers(min_value=0, max_value=6)"

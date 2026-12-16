@@ -1,0 +1,21 @@
+--- a/boltons/timeutils.py
++++ b/boltons/timeutils.py
+@@ -236,13 +236,17 @@
+             other = datetime.now(timezone.utc).replace(tzinfo=None)
+         else:
+             other = datetime.now(d.tzinfo)
++
+     diff = other - d
+     diff_seconds = timedelta.total_seconds(diff)
+     abs_diff = abs(diff)
++
+     b_idx = bisect.bisect(_BOUND_DELTAS, abs_diff) - 1
+-    bbound, bunit, bname = _BOUNDS[b_idx]
++    _, bunit, bname = _BOUNDS[b_idx]
++
+     f_diff = diff_seconds / timedelta.total_seconds(bunit)
+     rounded_diff = round(f_diff, ndigits)
++
+     if cardinalize:
+         return rounded_diff, _cardinalize_time_unit(bname, abs(rounded_diff))
+     return rounded_diff, bname

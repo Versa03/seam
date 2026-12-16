@@ -1,0 +1,6 @@
+function = "scale"
+expect = "UNVERIFIABLE"
+reason = "insufficient_inputs"
+note = "both versions loop on every input"
+[strategy]
+n = "st.integers(0, 10)"

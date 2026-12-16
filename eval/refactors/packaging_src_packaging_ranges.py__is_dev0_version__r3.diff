@@ -1,0 +1,21 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -533,11 +533,13 @@
+ 
+ def _is_dev0_version(version: Version) -> bool:
+     """True when version is exactly ``X[.Y]*.dev0`` (the shape ``<X`` makes)."""
+-    return (
+-        version.dev == 0
+-        and version.pre is None
+-        and version.post is None
+-        and version.local is None
++    return all(
++        (
++            version.dev == 0,
++            version.pre is None,
++            version.post is None,
++            version.local is None,
++        )
+     )
+ 
+ 

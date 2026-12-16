@@ -1,0 +1,18 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -231,12 +231,9 @@
+     number = abs(int(number))
+     if number % 100 in (11, 12, 13):
+         return "th"
+-    else:
+-        return {
+-            1: "st",
+-            2: "nd",
+-            3: "rd",
+-        }.get(number % 10, "th")
++
++    suffixes = {1: "st", 2: "nd", 3: "rd"}
++    return suffixes.get(number % 10, "th")
+ 
+ 
+ def ordinalize(number: int) -> str:

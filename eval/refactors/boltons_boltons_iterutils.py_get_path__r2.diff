@@ -1,0 +1,39 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -1356,7 +1356,8 @@
+           ``PathAccessError`` exceptions be raised.
+     """
+     if isinstance(path, str):
+-        path = path.split('.')
++        path = path.split(".")
++
+     cur = root
+     try:
+         for seg in path:
+@@ -1365,20 +1366,22 @@
+             except (KeyError, IndexError) as exc:
+                 raise PathAccessError(exc, seg, path)
+             except TypeError as exc:
+-                # either string index in a list, or a parent that
+-                # doesn't support indexing
++                # Either a string index into a list, or a parent object
++                # that does not support indexing.
+                 try:
+                     seg = int(seg)
+                     cur = cur[seg]
+                 except (ValueError, KeyError, IndexError, TypeError):
+                     if not is_iterable(cur):
+-                        exc = TypeError('%r object is not indexable'
+-                                        % type(cur).__name__)
++                        exc = TypeError(
++                            f"{type(cur).__name__!r} object is not indexable"
++                        )
+                     raise PathAccessError(exc, seg, path)
+     except PathAccessError:
+         if default is _UNSET:
+             raise
+         return default
++
+     return cur
+ 
+ 

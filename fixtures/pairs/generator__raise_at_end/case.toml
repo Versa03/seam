@@ -1,0 +1,8 @@
+function = "values"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["0"]
+note = "generator raises after the items instead of stopping"
+
+[strategy]
+n = "st.integers(min_value=0, max_value=5)"

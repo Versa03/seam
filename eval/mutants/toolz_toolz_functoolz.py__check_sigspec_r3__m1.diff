@@ -1,0 +1,33 @@
+--- a/toolz/functoolz.py
++++ b/toolz/functoolz.py
+@@ -918,22 +918,15 @@
+     if sigspec is None:
+         try:
+             sigspec = inspect.signature(func)
+-        except (ValueError, TypeError) as e:
+-            sigspec = e
++        except (ValueError, TypeError) as exc:
++            sigspec = exc
+     if isinstance(sigspec, ValueError):
+-        return None, builtin_func(*builtin_args)
+-    elif not isinstance(sigspec, inspect.Signature):
+-        if (
+-            func in _sigs.signatures
+-            and (
+-                hasattr(func, '__signature__')
+-                and hasattr(func.__signature__, '__get__')
+-            )
+-        ):
+-            val = builtin_func(*builtin_args)
+-            return None, val
+-        return None, False
+-    return sigspec, None
++        return (None, builtin_func(*builtin_args))
++    if func in _sigs.signatures and hasattr(func, '__signature__') and hasattr(func.__signature__, '__get__'):
++        return (None, builtin_func(*builtin_args))
++    if isinstance(sigspec, inspect.Signature):
++        return (sigspec, None)
++    return (None, False)
+ 
+ 
+ if PYPY:  # pragma: no cover

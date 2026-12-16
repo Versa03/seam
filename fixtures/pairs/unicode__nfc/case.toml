@@ -1,0 +1,8 @@
+function = "canonical"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["'\u00e9'"]
+note = "NFC replaced by NFD; composed characters are now decomposed"
+
+[strategy]
+s = "st.sampled_from(['\u00e9', 'a', 'e\u0301'])"

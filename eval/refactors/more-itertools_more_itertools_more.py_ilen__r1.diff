@@ -1,0 +1,14 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -537,10 +537,7 @@
+     This fully consumes the iterable, so handle with care.
+ 
+     """
+-    # This is the "most beautiful of the fast variants" of this function.
+-    # If you think you can improve on it, please ensure that your version
+-    # is both 10x faster and 10x more beautiful.
+-    return sum(compress(repeat(1), zip(iterable)))
++    return sum(1 for _ in iterable)
+ 
+ 
+ def iterate(func, start):

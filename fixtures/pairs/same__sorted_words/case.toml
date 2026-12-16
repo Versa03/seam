@@ -1,0 +1,4 @@
+function = "sorted_words"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "binds the split parts before sorting by length"

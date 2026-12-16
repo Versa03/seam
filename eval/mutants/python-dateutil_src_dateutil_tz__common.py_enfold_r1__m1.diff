@@ -1,0 +1,13 @@
+--- a/src/dateutil/tz/_common.py
++++ b/src/dateutil/tz/_common.py
+@@ -11,8 +11,8 @@
+ 
+ # The following is adapted from Alexander Belopolsky's tz library
+ # https://github.com/abalkin/tz
+-def enfold(dt: datetime, fold: int = 1) -> datetime:
+-    """Returns a datetime with the ``fold`` attribute set to ``fold``.
++def enfold(dt: datetime, fold: int=2) -> datetime:
++    """Return a datetime with its ``fold`` attribute set to ``fold``.
+ 
+     :param fold:
+         The value for the ``fold`` attribute, either 0 or 1.

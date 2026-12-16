@@ -1,0 +1,32 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5054,19 +5054,20 @@
+     of the iterables.  For example, ``partial_product('AB', repeat=3)`` is
+     equivalent to ``partial_product('AB', 'AB', 'AB')``.
+     """
+-
+-    all_iterables = tuple(map(tuple, iterables)) * repeat
+-    iterators = tuple(map(iter, all_iterables))
++    materialized = tuple(tuple(iterable) for iterable in iterables) * repeat
++    iterators = tuple(iter(iterable) for iterable in materialized)
+ 
+     try:
+-        prod = [next(it) for it in iterators]
++        values = [next(iterator) for iterator in iterators]
+     except StopIteration:
+         return
+-    yield tuple(prod)
+-
+-    for i, it in enumerate(iterators):
+-        for prod[i] in it:
+-            yield tuple(prod)
++
++    yield tuple(values)
++
++    for index, iterator in enumerate(iterators):
++        for value in iterator:
++            values[index] = value
++            yield tuple(values)
+ 
+ 
+ def takewhile_inclusive(predicate, iterable):

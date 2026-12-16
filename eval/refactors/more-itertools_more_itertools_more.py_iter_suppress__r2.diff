@@ -1,0 +1,13 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5118,9 +5118,7 @@
+ 
+ 
+ def iter_suppress(iterable, *exceptions):
+-    """Yield each of the items from *iterable*. If the iteration raises one of
+-    the specified *exceptions*, that exception will be suppressed and iteration
+-    will stop.
++    """Yield items from *iterable*, stopping if one of *exceptions* is raised.
+ 
+     >>> from itertools import chain
+     >>> def breaks_at_five(x):

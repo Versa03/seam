@@ -1,0 +1,11 @@
+--- a/src/packaging/utils.py
++++ b/src/packaging/utils.py
+@@ -150,7 +150,7 @@
+ 
+     .. versionadded:: 23.2
+     """
+-    return _normalized_regex.fullmatch(name) is not None
++    return bool(_normalized_regex.fullmatch(name))
+ 
+ 
+ def canonicalize_version(

@@ -1,0 +1,4 @@
+function = "moving_average"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the empty list guard with len"

@@ -1,0 +1,30 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -377,14 +377,20 @@
+       '2nd Part'
+ 
+     """
+-    ordinal = r"(?<!\d)\d+(?i:st|nd|rd|th)(?=$|[\W_]|[A-Z][a-z])"
+-    word = re.sub(ordinal, lambda match: match.group(0).lower(), word)
+-    title = re.sub(
+-        r"\b('?\w)",
+-        lambda match: match.group(1).capitalize(),
+-        humanize(underscore(word)).title()
++    ordinal = re.compile(r"(?<!\d)\d+(?i:st|nd|rd|th)(?=$|[\W_]|[A-Z][a-z])")
++    initial_letter = re.compile(r"\b('?\w)")
++
++    def lower_ordinals(text: str) -> str:
++        return ordinal.sub(lambda match: match.group(0).lower(), text)
++
++    def capitalize_initial(match: re.Match[str]) -> str:
++        return match.group(1).capitalize()
++
++    word = lower_ordinals(word)
++    title = initial_letter.sub(
++        capitalize_initial, humanize(underscore(word)).title()
+     )
+-    return re.sub(ordinal, lambda match: match.group(0).lower(), title)
++    return lower_ordinals(title)
+ 
+ 
+ def transliterate(string: str) -> str:

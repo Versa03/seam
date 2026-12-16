@@ -1,0 +1,13 @@
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -100,8 +100,8 @@
+ 
+     .. versionadded:: 26.1
+     """
+-    letter = letter.lower()
+-    return _LETTER_NORMALIZATION.get(letter, letter)
++    lowered = letter.lower()
++    return _LETTER_NORMALIZATION.get(lowered, lowered)
+ 
+ 
+ def parse(version: str) -> Version:

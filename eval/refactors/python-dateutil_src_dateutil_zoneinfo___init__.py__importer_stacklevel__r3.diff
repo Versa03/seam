@@ -1,0 +1,28 @@
+--- a/src/dateutil/zoneinfo/__init__.py
++++ b/src/dateutil/zoneinfo/__init__.py
+@@ -33,18 +33,20 @@
+     ``importlib.import_module``; the warnings machinery skips the import
+     system's own frames, but not those two, so skip them here.
+     """
+-    level = 1
++    stacklevel = 1
+     frame = sys._getframe(1)  # The body of this module
+-    while frame.f_back is not None:
+-        frame = frame.f_back
++
++    while (parent_frame := frame.f_back) is not None:
++        frame = parent_frame
+         filename = frame.f_code.co_filename
++
+         if "importlib" in filename and "_bootstrap" in filename:
+             # The warnings machinery skips these frames without counting them.
+             continue
+ 
+-        level += 1
++        stacklevel += 1
+         if frame.f_globals.get("__name__") not in ("importlib", "dateutil"):
+-            return level
++            return stacklevel
+ 
+     return 2
+ 

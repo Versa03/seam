@@ -1,0 +1,4 @@
+function = "ceil_half"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "uses the negated floor division form for ceiling"

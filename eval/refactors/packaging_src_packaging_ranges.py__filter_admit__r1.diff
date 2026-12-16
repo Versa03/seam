@@ -1,0 +1,20 @@
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -404,11 +404,16 @@
+     """Drop admit literals the bounds already admit, except named pre-releases."""
+     for literal in admit:
+         parsed = coerce_version(literal)
++
+         if (
+             parsed is not None
+             and prereleases_configured is None
+             and parsed.is_prerelease
+-        ) or not _struct_admits(bounds, admit_arbitrary, parsed):
++        ):
++            yield literal
++            continue
++
++        if not _struct_admits(bounds, admit_arbitrary, parsed):
+             yield literal
+ 
+ 

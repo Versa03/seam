@@ -1,0 +1,7 @@
+function = "strip_edges"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "rewrites the blank and short string guards"
+
+[strategy]
+s = "st.text(alphabet='ab ?', max_size=12)"

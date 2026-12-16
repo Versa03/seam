@@ -1,0 +1,85 @@
+--- a/slugify/_legacy.py
++++ b/slugify/_legacy.py
+@@ -125,39 +125,73 @@
+     """Frozen legacy output pipeline. Do not change its behavior."""
+     if not isinstance(text, str):
+         if not isinstance(text, (bytes, bytearray)):
+-            raise TypeError(f'text must be str, bytes or bytearray, not {type(text).__name__}')
+-        text = text.decode('utf-8', 'ignore')
++            raise TypeError(
++                f'text must be str, bytes or bytearray, not {type(text).__name__}'
++            )
++        text = text.decode('utf-8', errors='ignore')
++
+     if replacement_stage not in ('both', 'pre', 'post'):
+         raise ValueError("replacement_stage must be 'both', 'pre' or 'post'")
+     if backend not in ('auto', 'text-unidecode', 'unidecode', 'anyascii'):
+-        raise ValueError("backend must be 'auto', 'text-unidecode', 'unidecode' or 'anyascii'")
++        raise ValueError(
++            "backend must be 'auto', 'text-unidecode', 'unidecode' or 'anyascii'"
++        )
+ 
+     if replacements and replacement_stage in ('both', 'pre'):
+         for old, new in replacements:
+             text = text.replace(old, new)
+ 
+     text = QUOTE_PATTERN.sub(DEFAULT_SEPARATOR, text)
++
+     if allow_unicode:
+         text = unicodedata.normalize('NFKC', text)
+     else:
+         text = _transliterate(unicodedata.normalize('NFKD', text), backend)
++
+     text = _decode_entities(text, entities, decimal, hexadecimal)
+     text = unicodedata.normalize('NFKC' if allow_unicode else 'NFKD', text)
++
+     if lowercase:
+         text = text.lower()
++
+     text = QUOTE_PATTERN.sub('', text)
+     text = NUMBERS_PATTERN.sub('', text)
+-    pattern = regex_pattern or (DISALLOWED_UNICODE_CHARS_PATTERN if allow_unicode else DISALLOWED_CHARS_PATTERN)
++
++    pattern = regex_pattern or (
++        DISALLOWED_UNICODE_CHARS_PATTERN
++        if allow_unicode
++        else DISALLOWED_CHARS_PATTERN
++    )
+     text = re.sub(pattern, DEFAULT_SEPARATOR, text)
+-    text = DUPLICATE_DASH_PATTERN.sub(DEFAULT_SEPARATOR, text).strip(DEFAULT_SEPARATOR)
++    text = DUPLICATE_DASH_PATTERN.sub(DEFAULT_SEPARATOR, text).strip(
++        DEFAULT_SEPARATOR
++    )
+ 
+     if stopwords:
+-        excluded = [word.lower() for word in stopwords] if lowercase else stopwords
+-        text = DEFAULT_SEPARATOR.join(word for word in text.split(DEFAULT_SEPARATOR) if word not in excluded)
++        excluded = (
++            [word.lower() for word in stopwords] if lowercase else stopwords
++        )
++        text = DEFAULT_SEPARATOR.join(
++            word
++            for word in text.split(DEFAULT_SEPARATOR)
++            if word not in excluded
++        )
++
+     if replacements and replacement_stage in ('both', 'post'):
+         for old, new in replacements:
+             text = text.replace(old, new)
+ 
+     if max_length > 0:
+-        text = smart_truncate(text, max_length, word_boundary, DEFAULT_SEPARATOR, save_order)
+-    return text.replace(DEFAULT_SEPARATOR, separator) if separator != DEFAULT_SEPARATOR else text
++        text = smart_truncate(
++            text,
++            max_length,
++            word_boundary,
++            DEFAULT_SEPARATOR,
++            save_order,
++        )
++
++    return (
++        text.replace(DEFAULT_SEPARATOR, separator)
++        if separator != DEFAULT_SEPARATOR
++        else text
++    )

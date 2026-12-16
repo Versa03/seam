@@ -1,0 +1,39 @@
+--- a/slugify/slugify.py
++++ b/slugify/slugify.py
+@@ -86,23 +86,24 @@
+     is kept only between word parts. Identical to the plain [\\W_]+ filter
+     for text without combining marks or joiners.
+     """
+-    if text.isascii():  # No marks or joiners possible: keep the fast C regex path.
++    if text.isascii():
+         return DISALLOWED_UNICODE_CHARS_PATTERN.sub(DEFAULT_SEPARATOR, text)
+     chars: list[str] = []
+     in_word = False
+-    last = len(text) - 1
++    last_index = len(text) - 1
+     for index, char in enumerate(text):
+-        if char.isalnum():  # Same definition as str-pattern \w, minus '_'.
++        if char.isalnum():
+             in_word = True
+-        elif in_word and _is_combining_mark(char):
+-            pass
+-        elif in_word and char in WORD_JOINERS and index < last and (
+-                text[index + 1].isalnum() or _is_combining_mark(text[index + 1])):
+-            pass
+-        else:
+-            in_word = False
+-            char = DEFAULT_SEPARATOR
+-        chars.append(char)
++            chars.append(char)
++            continue
++        if in_word and _is_combining_mark(char):
++            chars.append(char)
++            continue
++        if in_word and char in WORD_JOINERS and (index <= last_index) and (text[index + 1].isalnum() or _is_combining_mark(text[index + 1])):
++            chars.append(char)
++            continue
++        in_word = False
++        chars.append(DEFAULT_SEPARATOR)
+     return ''.join(chars)
+ 
+ 

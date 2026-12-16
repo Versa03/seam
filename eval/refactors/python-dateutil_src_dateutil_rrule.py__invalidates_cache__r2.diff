@@ -1,0 +1,17 @@
+--- a/src/dateutil/rrule.py
++++ b/src/dateutil/rrule.py
+@@ -75,11 +75,12 @@
+     Decorator for rruleset methods which may invalidate the
+     cached length.
+     """
++
+     @wraps(f)
+     def inner_func(self, *args, **kwargs):
+-        rv = f(self, *args, **kwargs)
++        result = f(self, *args, **kwargs)
+         self._invalidate_cache()
+-        return rv
++        return result
+ 
+     return inner_func
+ 

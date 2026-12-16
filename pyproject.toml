@@ -1,0 +1,43 @@
+[project]
+name = "seam-diff"
+version = "0.1.0"
+description = "Differential fuzzing receipts for Python refactor PRs"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Seam Contributors" }]
+keywords = ["python", "refactoring", "differential-testing", "hypothesis", "fuzzing", "ci"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = ["hypothesis>=6.100", "coverage>=7.4"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "psutil>=5.9"]
+
+[project.urls]
+Homepage = "https://github.com/Versa03/review-receipts"
+Repository = "https://github.com/Versa03/review-receipts"
+Issues = "https://github.com/Versa03/review-receipts/issues"
+
+[project.scripts]
+seam = "seam_diff.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["seam_diff"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["slow: long-running fixture and mutant sweeps"]

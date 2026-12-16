@@ -1,0 +1,14 @@
+--- a/inflection/__init__.py
++++ b/inflection/__init__.py
+@@ -401,8 +401,9 @@
+         'rskbing'
+ 
+     """
+-    normalized = unicodedata.normalize('NFKD', string)
+-    return normalized.encode('ascii', 'ignore').decode('ascii')
++    normalized = unicodedata.normalize("NFKD", string)
++    ascii_bytes = normalized.encode("ascii", errors="ignore")
++    return ascii_bytes.decode("ascii")
+ 
+ 
+ def underscore(word: str) -> str:

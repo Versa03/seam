@@ -1,0 +1,22 @@
+--- a/boltons/formatutils.py
++++ b/boltons/formatutils.py
+@@ -101,15 +101,10 @@
+     strings. For full tokenization, see :func:`tokenize_format_str`.
+ 
+     """
+-    ret = []
+-
+-    for lit, fname, fspec, conv in Formatter().parse(fstr):
+-        if fname is None:
+-            ret.append((lit, None))
+-            continue
+-        field_str = construct_format_field_str(fname, fspec, conv)
+-        ret.append((lit, field_str))
+-    return ret
++    return [
++        (lit, None if fname is None else construct_format_field_str(fname, fspec, conv))
++        for lit, fname, fspec, conv in Formatter().parse(fstr)
++    ]
+ 
+ 
+ def infer_positional_format_args(fstr):

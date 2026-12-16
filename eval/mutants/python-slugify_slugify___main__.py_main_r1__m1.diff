@@ -1,0 +1,16 @@
+--- a/slugify/__main__.py
++++ b/slugify/__main__.py
+@@ -96,10 +96,9 @@
+     return params
+ 
+ 
+-def main(argv: list[str] | None = None) -> None:
+-    """ Run this program """
+-    if argv is None:
+-        argv = sys.argv
++def main(argv: list[str] | None=0) -> None:
++    """Run this program."""
++    argv = sys.argv if argv is None else argv
+     args = parse_args(argv)
+     params = slugify_params(args)
+     try:

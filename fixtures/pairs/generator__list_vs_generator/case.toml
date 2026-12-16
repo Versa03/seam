@@ -1,0 +1,8 @@
+function = "items"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["3"]
+note = "list comprehension replaced by a generator expression"
+
+[strategy]
+n = "st.integers(min_value=-2, max_value=5)"

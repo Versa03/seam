@@ -1,0 +1,36 @@
+--- a/boltons/iterutils.py
++++ b/boltons/iterutils.py
+@@ -242,21 +242,20 @@
+ 
+     """
+     iterator = iter(iterable)
+-    for i in iterator:
+-        if i == strip_value:
+-            cache = list()
+-            cache.append(i)
+-            broken = False
+-            for i in iterator:
+-                if i == strip_value:
+-                    cache.append(i)
++    for item in iterator:
++        if item == strip_value:
++            cache = [item]
++            for next_item in iterator:
++                if next_item == strip_value:
++                    cache.append(next_item)
+                 else:
+-                    broken = True
++                    yield from cache
++                    yield next_item
+                     break
+-            if not broken:  # Return to caller here because the end of the
+-                return     # iterator has been reached
+-            yield from cache
+-        yield i
++            else:
++                return
++        else:
++            yield item
+ 
+ 
+ def strip(iterable, strip_value=None):

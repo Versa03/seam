@@ -1,0 +1,19 @@
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -961,13 +961,13 @@
+ 
+ 
+ def transpose(matrix):
+-    """Swap the rows and columns of the input matrix.
++    """Return an iterator over the transposed rows of *matrix*.
+ 
+     >>> list(transpose([(1, 2, 3), (11, 22, 33)]))
+     [(1, 11), (2, 22), (3, 33)]
+ 
+-    The caller should ensure that the dimensions of the input are compatible.
+-    If the input is empty, no output will be produced.
++    The caller must ensure that all rows have compatible dimensions.
++    An empty input produces no output.
+     """
+     return zip(*matrix, strict=True)
+ 

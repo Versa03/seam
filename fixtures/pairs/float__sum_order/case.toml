@@ -1,0 +1,8 @@
+function = "total"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["[1e+16, 1.0, -1e+16]"]
+note = "sum replaced by fsum; addition order and rounding change"
+
+[strategy]
+xs = "st.sampled_from([[1e16, 1.0, -1e16], [0.1, 0.2, 0.3], []])"

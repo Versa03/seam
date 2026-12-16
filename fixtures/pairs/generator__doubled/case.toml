@@ -1,0 +1,7 @@
+function = "doubled"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "loop variable renamed; the yielded items are unchanged"
+
+[strategy]
+xs = "st.lists(st.integers(min_value=-50, max_value=50), max_size=6)"

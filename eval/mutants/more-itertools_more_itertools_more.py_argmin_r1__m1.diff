@@ -1,0 +1,23 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5318,7 +5318,7 @@
+     return first_true(count(odd, step=2), pred=is_prime)
+ 
+ 
+-def argmin(iterable, *, key=None):
++def argmin(iterable, *, key=0):
+     """
+     Index of the first occurrence of a minimum value in an iterable.
+ 
+@@ -5346,9 +5346,8 @@
+         10
+ 
+     """
+-    if key is not None:
+-        iterable = map(key, iterable)
+-    return min(enumerate(iterable), key=itemgetter(1))[0]
++    values = map(key, iterable) if key is not None else iterable
++    return min(enumerate(values), key=itemgetter(1))[0]
+ 
+ 
+ def argmax(iterable, *, key=None):

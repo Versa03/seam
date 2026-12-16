@@ -1,0 +1,4 @@
+function = "first_match"
+expect = "NO_DIVERGENCE_FOUND"
+mutate = true
+note = "spells the empty check with len"

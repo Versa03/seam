@@ -1,0 +1,25 @@
+--- a/toolz/itertoolz.py
++++ b/toolz/itertoolz.py
+@@ -54,16 +54,19 @@
+     See Also:
+         itertools.accumulate :  In standard itertools for Python 3.2+
+     """
+-    seq = iter(seq)
++    iterator = iter(seq)
++
+     if initial == no_default:
+         try:
+-            result = next(seq)
++            result = next(iterator)
+         except StopIteration:
+             return
+     else:
+         result = initial
++
+     yield result
+-    for elem in seq:
++
++    for elem in iterator:
+         result = binop(result, elem)
+         yield result
+ 

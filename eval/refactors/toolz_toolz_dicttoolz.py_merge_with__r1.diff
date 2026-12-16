@@ -1,0 +1,23 @@
+--- a/toolz/dicttoolz.py
++++ b/toolz/dicttoolz.py
+@@ -57,16 +57,17 @@
+     """
+     if len(dicts) == 1 and not isinstance(dicts[0], Mapping):
+         dicts = dicts[0]
++
+     factory = _get_factory(merge_with, kwargs)
+ 
+-    values = collections.defaultdict(lambda: [].append)
++    values = collections.defaultdict(list)
+     for d in dicts:
+         for k, v in d.items():
+-            values[k](v)
++            values[k].append(v)
+ 
+     result = factory()
+     for k, v in values.items():
+-        result[k] = func(v.__self__)
++        result[k] = func(v)
+     return result
+ 
+ 
