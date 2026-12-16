@@ -15,7 +15,19 @@ from seam_diff.llm import FakeClient
 from seam_diff.model import Config, Reason, Verdict
 from seam_diff.receipt import to_json
 
-VOLATILE = {"started_at", "elapsed_s"}
+VOLATILE = {
+    "started_at",
+    "elapsed_s",
+    "old_cpu_median_us",
+    "new_cpu_median_us",
+    "cpu_ratio",
+    "old_cpu_iqr_us",
+    "new_cpu_iqr_us",
+    "old_cpu_us",
+    "new_cpu_us",
+    "old_cpu_growth",
+    "new_cpu_growth",
+}
 TAG_KEY = "SEAM_SYNTH_E2E_TAG"
 REPLY = '{"x": "st.integers(min_value=-1000, max_value=1000)"}'
 
