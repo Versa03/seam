@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -11,7 +12,7 @@ import pytest
 
 from seam_diff.model import Span, UnreachedBranch
 from seam_diff.normalize import normalize
-from seam_diff.pool import WorkerError, WorkerHandle, WorkerPool
+from seam_diff.pool import ProfileStats, WorkerError, WorkerHandle, WorkerPool
 from seam_diff.protocol import write_frame
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,15 @@ TARGET_SRC = textwrap.dedent(
     def spin():
         while True:
             pass
+
+
+    def die():
+        import os
+        os._exit(5)
+
+
+    def build_rows(n):
+        return [{"i": i, "s": str(i)} for i in range(n)]
     """
 )
 
@@ -457,3 +467,84 @@ def test_1000_sequential_calls_speed(repo: Path):
         handle.close()
     print(f"1000 sequential calls: {elapsed:.3f}s")
     assert elapsed < 3.0
+
+
+def test_profile_stats_defaults():
+    stats = ProfileStats(kind="timeout")
+    assert stats.peak_mem_bytes == 0
+    assert stats.current_mem_bytes == 0
+    assert stats.cpu_median_us == 0.0
+    assert stats.cpu_min_us == 0.0
+    assert stats.cpu_max_us == 0.0
+    assert stats.cpu_iqr_us == 0.0
+    assert stats.repeats_run == 0
+    assert stats.clock == ""
+    assert stats.io_event is None
+    assert stats.exc_type is None
+
+
+def test_profile_timeout_restarts_and_replays_loads(repo: Path):
+    with WorkerPool(repo, repo) as pool:
+        handle = pool.old
+        assert handle.load("target", "spin").ok
+        assert handle.load("target", "trivial").ok
+        assert handle.load("covmod", "f").ok
+        handle.cov_start("covmod")
+        before = list(handle.pids)
+        stats = handle.profile("target", "spin", (), {}, 1, timeout_s=0.5)
+        assert stats.kind == "timeout"
+        assert len(handle.pids) > len(before)
+        obs = handle.call("covmod", "f", (1,), {}, 1, 5.0)
+        assert obs.kind == "return"
+        assert obs.value_nf == normalize(1)
+        cov = handle.cov_stop("covmod", Span(1, 4))
+        assert cov.arcs_total == 2
+        assert cov.arcs_hit == 1
+        obs2 = handle.call("target", "trivial", (5,), {}, 1, 5.0)
+        assert obs2.kind == "return"
+        assert obs2.value_nf == normalize(5)
+
+
+def test_profile_crash_restarts_and_replays_loads(repo: Path):
+    with WorkerPool(repo, repo) as pool:
+        handle = pool.old
+        assert handle.load("target", "die").ok
+        assert handle.load("target", "trivial").ok
+        before = list(handle.pids)
+        stats = handle.profile("target", "die", (), {}, 1, timeout_s=5.0)
+        assert stats.kind == "crash"
+        assert len(handle.pids) > len(before)
+        obs = handle.call("target", "trivial", (7,), {}, 1, 5.0)
+        assert obs.kind == "return"
+        assert obs.value_nf == normalize(7)
+
+
+def test_profile_unknown_function_raises_worker_error(repo: Path):
+    with WorkerPool(repo, repo) as pool:
+        with pytest.raises(WorkerError):
+            pool.old.profile("target", "missing_fn", (), {}, 1, 5.0)
+
+
+def test_profile_peak_memory_identical_across_processes(repo: Path):
+    def run_once(side: str, hash_seed: str):
+        handle = WorkerHandle(repo, side=side, hash_seed=hash_seed)
+        handle.start()
+        try:
+            first = handle.profile(
+                "target", "build_rows", (150,), {}, 7, 10.0, repeats=2, budget_s=5.0
+            )
+            second = handle.profile(
+                "target", "build_rows", (150,), {}, 7, 10.0, repeats=2, budget_s=5.0
+            )
+            return first, second
+        finally:
+            handle.close()
+
+    a1, a2 = run_once("old", "1")
+    b1, b2 = run_once("new", "2")
+    assert a1.kind == a2.kind == b1.kind == b2.kind == "return"
+    assert a1.peak_mem_bytes > 0
+    assert a1.peak_mem_bytes == a2.peak_mem_bytes
+    assert a1.peak_mem_bytes == b1.peak_mem_bytes == b2.peak_mem_bytes
+    assert a1.repeats_run == 2
+    assert a1.clock == ("perf_counter_ns" if os.name == "nt" else "process_time_ns")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import textwrap
 import time
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from seam_diff.normalize import normalize
-from seam_diff.pool import LoadResult, WorkerPool
+from seam_diff.pool import LoadResult, WorkerHandle, WorkerPool
 
 TARGET_SRC = textwrap.dedent(
     """\
@@ -146,6 +147,117 @@ TARGET_SRC = textwrap.dedent(
     """
 )
 
+PROFILE_SRC = textwrap.dedent(
+    """\
+    import tracemalloc
+
+    _gen_count = 0
+    _gen_closed = 0
+    _io_calls = 0
+    _trace_flags = []
+    _seen = []
+
+
+    def build_grid(n):
+        return [[i * j for j in range(20)] for i in range(n)]
+
+
+    def stream_gen(n):
+        for i in range(n):
+            yield [i] * 10
+
+
+    def materialize_strings(n):
+        return [str(i) for i in range(n)]
+
+
+    def slow_sum(n):
+        total = 0
+        for i in range(n):
+            total += i
+        return total
+
+
+    def counting_gen(n):
+        global _gen_count, _gen_closed
+        try:
+            for i in range(n):
+                _gen_count += 1
+                yield i
+        finally:
+            _gen_closed += 1
+
+
+    def reset_gen_stats():
+        global _gen_count, _gen_closed
+        _gen_count = 0
+        _gen_closed = 0
+        return 0
+
+
+    def read_gen_stats():
+        return f"{_gen_count}:{_gen_closed}"
+
+
+    def record_tracing(n):
+        _trace_flags.append(tracemalloc.is_tracing())
+        return n
+
+
+    def reset_trace_flags():
+        _trace_flags.clear()
+        return 0
+
+
+    def read_trace_flags():
+        return "".join("1" if flag else "0" for flag in _trace_flags)
+
+
+    def reset_io():
+        global _io_calls
+        _io_calls = 0
+        return 0
+
+
+    def io_on_call(path, which):
+        global _io_calls
+        _io_calls += 1
+        if _io_calls == which:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("x")
+        return _io_calls
+
+
+    def gen_write_on_close(path):
+        try:
+            for i in range(1500):
+                yield i
+        finally:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("x")
+
+
+    def reset_seen():
+        _seen.clear()
+        return 0
+
+
+    def record_state(items):
+        import random
+        items.append(1)
+        _seen.append((len(items), random.random()))
+        return len(items)
+
+
+    def read_seen():
+        return list(_seen)
+
+
+    def boom(x):
+        raise ValueError("bad " + str(x))
+    """
+)
+
 BAD_IMPORT_SRC = "raise RuntimeError('nope at import')\n"
 AUX_SRC = "def marker():\n    return 1\n"
 
@@ -157,6 +269,7 @@ def repo(tmp_path: Path) -> Path:
     (root / "target.py").write_text(TARGET_SRC, encoding="utf-8")
     (root / "bad_import.py").write_text(BAD_IMPORT_SRC, encoding="utf-8")
     (root / "aux.py").write_text(AUX_SRC, encoding="utf-8")
+    (root / "profile_mod.py").write_text(PROFILE_SRC, encoding="utf-8")
     return root
 
 
@@ -427,3 +540,151 @@ def test_cyclic_and_deep_results_return_observations(tmp_path):
         assert h.call("cyc", "cyclic_scalar", (3,), {}, 0, 5.0).kind == "io"
     finally:
         h.close()
+
+
+def test_profile_returns_memory_and_cpu_stats(pool: WorkerPool):
+    stats = pool.old.profile(
+        "profile_mod", "build_grid", (120,), {}, 1, 10.0, repeats=3, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.peak_mem_bytes > 0
+    assert stats.current_mem_bytes >= 0
+    assert stats.peak_mem_bytes >= stats.current_mem_bytes
+    assert stats.repeats_run == 3
+    assert stats.cpu_median_us >= 0.0
+    assert stats.cpu_min_us <= stats.cpu_median_us <= stats.cpu_max_us
+    assert stats.cpu_iqr_us >= 0.0
+    assert stats.clock == ("perf_counter_ns" if os.name == "nt" else "process_time_ns")
+    assert stats.io_event is None
+    assert stats.exc_type is None
+
+
+def test_profile_peak_memory_is_deterministic(pool: WorkerPool, repo: Path):
+    handle = pool.old
+    first = handle.profile(
+        "profile_mod", "build_grid", (120,), {}, 3, 10.0, repeats=2, budget_s=5.0
+    )
+    second = handle.profile(
+        "profile_mod", "build_grid", (120,), {}, 3, 10.0, repeats=2, budget_s=5.0
+    )
+    assert first.peak_mem_bytes == second.peak_mem_bytes
+    other = WorkerHandle(repo, side="new", hash_seed="2")
+    other.start()
+    try:
+        third = other.profile(
+            "profile_mod", "build_grid", (120,), {}, 3, 10.0, repeats=2, budget_s=5.0
+        )
+    finally:
+        other.close()
+    assert third.peak_mem_bytes == first.peak_mem_bytes
+
+
+def test_profile_detects_memory_bloat(pool: WorkerPool):
+    handle = pool.old
+    stream = handle.profile(
+        "profile_mod", "stream_gen", (5000,), {}, 1, 10.0, repeats=2, budget_s=5.0
+    )
+    heavy = handle.profile(
+        "profile_mod", "materialize_strings", (5000,), {}, 1, 10.0, repeats=2, budget_s=5.0
+    )
+    assert stream.kind == "return"
+    assert heavy.kind == "return"
+    assert heavy.peak_mem_bytes > stream.peak_mem_bytes * 10
+    assert heavy.peak_mem_bytes > 100_000
+
+
+def test_profile_cpu_timing_runs_without_tracemalloc(pool: WorkerPool):
+    handle = pool.old
+    assert handle.call("profile_mod", "reset_trace_flags", (), {}, 1, 5.0).kind == "return"
+    stats = handle.profile(
+        "profile_mod", "record_tracing", (1,), {}, 1, 10.0, repeats=3, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.repeats_run == 3
+    flags = handle.call("profile_mod", "read_trace_flags", (), {}, 1, 5.0)
+    assert flags.kind == "return"
+    assert flags.value_nf[2] == "01000"
+
+
+def test_profile_consumes_generators_up_to_1000(pool: WorkerPool):
+    handle = pool.old
+    assert handle.call("profile_mod", "reset_gen_stats", (), {}, 1, 5.0).kind == "return"
+    stats = handle.profile(
+        "profile_mod", "counting_gen", (1500,), {}, 1, 10.0, repeats=2, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.repeats_run == 2
+    result = handle.call("profile_mod", "read_gen_stats", (), {}, 1, 5.0)
+    assert result.kind == "return"
+    assert result.value_nf[2] == "4000:4"
+
+
+def test_profile_guard_blocks_io_in_each_phase(pool: WorkerPool, tmp_path: Path):
+    handle = pool.old
+    for which in (1, 2, 3):
+        out = tmp_path / f"phase_{which}.txt"
+        assert handle.call("profile_mod", "reset_io", (), {}, 1, 5.0).kind == "return"
+        stats = handle.profile(
+            "profile_mod",
+            "io_on_call",
+            (str(out), which),
+            {},
+            1,
+            10.0,
+            repeats=2,
+            budget_s=5.0,
+        )
+        assert stats.kind == "io"
+        assert stats.io_event == "open"
+        assert not out.exists()
+
+
+def test_profile_generator_close_stays_guarded(pool: WorkerPool, tmp_path: Path):
+    out = tmp_path / "gen_profile_leak.txt"
+    stats = pool.old.profile(
+        "profile_mod", "gen_write_on_close", (str(out),), {}, 1, 10.0
+    )
+    assert stats.kind == "io"
+    assert stats.io_event == "open"
+    assert not out.exists()
+
+
+def test_profile_raise_reports_exc_type(pool: WorkerPool):
+    stats = pool.old.profile("profile_mod", "boom", (3,), {}, 1, 5.0)
+    assert stats.kind == "raise"
+    assert stats.exc_type == "builtins.ValueError"
+    assert stats.repeats_run == 0
+
+
+def test_profile_fresh_args_and_seed_each_invocation(pool: WorkerPool):
+    handle = pool.old
+    assert handle.call("profile_mod", "reset_seen", (), {}, 1, 5.0).kind == "return"
+    stats = handle.profile(
+        "profile_mod", "record_state", ([],), {}, 42, 10.0, repeats=2, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.repeats_run == 2
+    seen = handle.call("profile_mod", "read_seen", (), {}, 1, 5.0)
+    assert seen.kind == "return"
+    entries = seen.value_nf[2]
+    assert len(entries) == 4
+    lengths = [entry[2][0][2] for entry in entries]
+    draws = [entry[2][1][2] for entry in entries]
+    assert lengths == [1, 1, 1, 1]
+    assert len(set(draws)) == 1
+
+
+def test_profile_budget_stops_repeats_early(pool: WorkerPool):
+    stats = pool.old.profile(
+        "profile_mod", "slow_sum", (100000,), {}, 1, 10.0, repeats=50, budget_s=0.001
+    )
+    assert stats.kind == "return"
+    assert 1 <= stats.repeats_run < 50
+
+
+def test_profile_sources_have_no_banned_words():
+    words = ["equiv" + "alent", "prov" + "en", "veri" + "fied", "guaran" + "teed"]
+    root = Path(__file__).resolve().parent.parent
+    for name in ("worker.py", "pool.py"):
+        text = (root / "seam_diff" / name).read_text(encoding="utf-8").lower()
+        assert not any(word in text for word in words)

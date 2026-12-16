@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from seam_diff.model import Observation, Span, UnreachedBranch
+from seam_diff.model import Observation, ObservationKind, Span, UnreachedBranch
 from seam_diff.protocol import read_frame, write_frame
 
 _OP_TIMEOUT_S = 30.0
@@ -34,6 +34,21 @@ class CovStats:
     arcs_total: int
     arcs_hit: int
     unreached: tuple[UnreachedBranch, ...]
+
+
+@dataclass(frozen=True)
+class ProfileStats:
+    kind: ObservationKind
+    peak_mem_bytes: int = 0
+    current_mem_bytes: int = 0
+    cpu_median_us: float = 0.0
+    cpu_min_us: float = 0.0
+    cpu_max_us: float = 0.0
+    cpu_iqr_us: float = 0.0
+    repeats_run: int = 0
+    clock: str = ""
+    io_event: str | None = None
+    exc_type: str | None = None
 
 
 class WorkerError(RuntimeError):
@@ -267,6 +282,52 @@ class WorkerHandle:
         if not reply.get("ok"):
             raise WorkerError(f"call failed: {reply.get('error')}: {reply.get('detail')}")
         return Observation(**reply["obs"])
+
+    def profile(
+        self,
+        module: str,
+        qualname: str,
+        args: tuple,
+        kwargs: dict,
+        seed: int,
+        timeout_s: float,
+        *,
+        repeats: int = 5,
+        budget_s: float | None = None,
+    ) -> ProfileStats:
+        proc = self._proc
+        if self._closed or proc is None:
+            raise WorkerError("worker is not running")
+        if budget_s is None:
+            budget_s = max(0.05, min(1.5, timeout_s * 0.75))
+        frames = self._frames
+        req = {
+            "op": "profile",
+            "module": module,
+            "qualname": qualname,
+            "args": args,
+            "kwargs": kwargs,
+            "seed": seed,
+            "repeats": repeats,
+            "budget_s": budget_s,
+        }
+        try:
+            write_frame(proc.stdin, req)
+        except (BrokenPipeError, OSError, ValueError):
+            self._restart()
+            return ProfileStats(kind="crash")
+        try:
+            reply = frames.get(timeout=timeout_s)
+        except queue.Empty:
+            kind = "crash" if proc.poll() is not None else "timeout"
+            self._restart()
+            return ProfileStats(kind=kind)
+        if reply is _EOF or not isinstance(reply, dict):
+            self._restart()
+            return ProfileStats(kind="crash")
+        if not reply.get("ok"):
+            raise WorkerError(f"profile failed: {reply.get('error')}: {reply.get('detail')}")
+        return ProfileStats(**reply["profile"])
 
     def cov_start(self, module: str) -> None:
         reply = self._request({"op": "cov_start", "module": module})

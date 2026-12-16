@@ -11,11 +11,14 @@ import copy
 import gc
 import importlib
 import importlib.util
+import itertools
 import os
 import random
+import statistics
 import sys
 import threading
 import time
+import tracemalloc
 import types
 from pathlib import Path
 from typing import Any
@@ -360,6 +363,270 @@ def _op_call(req: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "obs": obs}
 
 
+_PROFILE_GEN_LIMIT = 1000
+
+
+def _consume_generator(result: Any) -> None:
+    if isinstance(result, types.GeneratorType):
+        for _ in itertools.islice(result, _PROFILE_GEN_LIMIT):
+            pass
+
+
+def _profile_clock() -> tuple[str, Any]:
+    if os.name == "nt":
+        return "perf_counter_ns", time.perf_counter_ns
+    return "process_time_ns", time.process_time_ns
+
+
+def _profile_reply(
+    kind: str,
+    *,
+    clock_name: str,
+    peak_mem_bytes: int = 0,
+    current_mem_bytes: int = 0,
+    cpu_median_us: float = 0.0,
+    cpu_min_us: float = 0.0,
+    cpu_max_us: float = 0.0,
+    cpu_iqr_us: float = 0.0,
+    repeats_run: int = 0,
+    io_event: str | None = None,
+    exc_type: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "profile": {
+            "kind": kind,
+            "peak_mem_bytes": int(peak_mem_bytes),
+            "current_mem_bytes": int(current_mem_bytes),
+            "cpu_median_us": float(cpu_median_us),
+            "cpu_min_us": float(cpu_min_us),
+            "cpu_max_us": float(cpu_max_us),
+            "cpu_iqr_us": float(cpu_iqr_us),
+            "repeats_run": int(repeats_run),
+            "clock": clock_name,
+            "io_event": io_event,
+            "exc_type": exc_type,
+        },
+    }
+
+
+def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
+    global _guard_active, _guard_event
+    module = req["module"]
+    qualname = req["qualname"]
+    try:
+        target = _resolve(module, qualname)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:
+        return {"ok": False, "error": "not_found", "detail": _exc_detail(exc)}
+    raw_args = tuple(req.get("args", ()))
+    raw_kwargs = dict(req.get("kwargs", {}))
+    seed = int(req.get("seed", 0))
+    try:
+        repeats = int(req.get("repeats", 5))
+    except (TypeError, ValueError):
+        repeats = 5
+    repeats = max(1, min(50, repeats))
+    try:
+        budget_s = float(req.get("budget_s", 1.5))
+    except (TypeError, ValueError):
+        budget_s = 1.5
+    if budget_s != budget_s or budget_s <= 0:
+        budget_s = 1.5
+    clock_name, clock_fn = _profile_clock()
+
+    # Step 1: warmup
+    _guard_event = None
+    warm_args = copy.deepcopy(raw_args)
+    warm_kwargs = copy.deepcopy(raw_kwargs)
+    random.seed(seed)
+    result: Any = None
+    caught: BaseException | None = None
+    exc_type: str | None = None
+    _guard_active = True
+    try:
+        try:
+            result = target(*warm_args, **warm_kwargs)
+            _consume_generator(result)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            caught = exc
+            exc_type = _typename(caught)
+        finally:
+            if isinstance(result, types.GeneratorType):
+                try:
+                    result.close()
+                except BaseException:
+                    pass
+            if caught is not None:
+                try:
+                    caught.__traceback__ = None
+                except BaseException:
+                    pass
+            result = None
+            caught = None
+            warm_args = ()
+            warm_kwargs = {}
+            try:
+                gc.collect()
+            except BaseException:
+                pass
+    finally:
+        _guard_active = False
+    io_event = _guard_event
+    _guard_event = None
+    if io_event is not None:
+        return _profile_reply("io", clock_name=clock_name, io_event=io_event)
+    if exc_type is not None:
+        return _profile_reply("raise", clock_name=clock_name, exc_type=exc_type)
+
+    # Step 2: peak memory
+    _guard_event = None
+    mem_args = copy.deepcopy(raw_args)
+    mem_kwargs = copy.deepcopy(raw_kwargs)
+    random.seed(seed)
+    gc.collect()
+    was_gc = gc.isenabled()
+    gc.disable()
+    tracemalloc.start()
+    result = None
+    caught = None
+    exc_type = None
+    current_mem_bytes = 0
+    peak_mem_bytes = 0
+    try:
+        _guard_active = True
+        try:
+            result = target(*mem_args, **mem_kwargs)
+            _consume_generator(result)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            caught = exc
+            exc_type = _typename(caught)
+        current_mem_bytes, peak_mem_bytes = tracemalloc.get_traced_memory()
+    finally:
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
+        try:
+            _guard_active = True
+            if isinstance(result, types.GeneratorType):
+                try:
+                    result.close()
+                except BaseException:
+                    pass
+            if caught is not None:
+                try:
+                    caught.__traceback__ = None
+                except BaseException:
+                    pass
+            result = None
+            caught = None
+            mem_args = ()
+            mem_kwargs = {}
+            try:
+                gc.collect()
+            except BaseException:
+                pass
+        finally:
+            _guard_active = False
+            if was_gc:
+                gc.enable()
+    io_event = _guard_event
+    _guard_event = None
+    if io_event is not None:
+        return _profile_reply(
+            "io",
+            clock_name=clock_name,
+            peak_mem_bytes=peak_mem_bytes,
+            current_mem_bytes=current_mem_bytes,
+            io_event=io_event,
+        )
+    if exc_type is not None:
+        return _profile_reply("raise", clock_name=clock_name, exc_type=exc_type)
+
+    # Step 3: CPU timing with tracemalloc off
+    op_start = time.perf_counter()
+    dts: list[int] = []
+    repeats_run = 0
+    for _ in range(repeats):
+        _guard_event = None
+        cpu_args = copy.deepcopy(raw_args)
+        cpu_kwargs = copy.deepcopy(raw_kwargs)
+        random.seed(seed)
+        result = None
+        caught = None
+        exc_type = None
+        t0 = 0
+        t1 = 0
+        _guard_active = True
+        try:
+            try:
+                t0 = clock_fn()
+                result = target(*cpu_args, **cpu_kwargs)
+                _consume_generator(result)
+                t1 = clock_fn()
+            except KeyboardInterrupt:
+                raise
+            except BaseException as exc:
+                caught = exc
+                exc_type = _typename(caught)
+            finally:
+                if isinstance(result, types.GeneratorType):
+                    try:
+                        result.close()
+                    except BaseException:
+                        pass
+                if caught is not None:
+                    try:
+                        caught.__traceback__ = None
+                    except BaseException:
+                        pass
+                result = None
+                caught = None
+                cpu_args = ()
+                cpu_kwargs = {}
+                try:
+                    gc.collect()
+                except BaseException:
+                    pass
+        finally:
+            _guard_active = False
+        io_event = _guard_event
+        _guard_event = None
+        if io_event is not None:
+            return _profile_reply("io", clock_name=clock_name, io_event=io_event)
+        if exc_type is not None:
+            return _profile_reply("raise", clock_name=clock_name, exc_type=exc_type)
+        dts.append(t1 - t0)
+        repeats_run += 1
+        if time.perf_counter() - op_start >= budget_s:
+            break
+
+    samples_us = [dt / 1000.0 for dt in dts]
+    cpu_median_us = statistics.median(samples_us)
+    cpu_min_us = min(samples_us)
+    cpu_max_us = max(samples_us)
+    if len(samples_us) >= 4:
+        q = statistics.quantiles(samples_us, n=4)
+        cpu_iqr_us = q[2] - q[0]
+    else:
+        cpu_iqr_us = cpu_max_us - cpu_min_us
+    return _profile_reply(
+        "return",
+        clock_name=clock_name,
+        peak_mem_bytes=peak_mem_bytes,
+        current_mem_bytes=current_mem_bytes,
+        cpu_median_us=cpu_median_us,
+        cpu_min_us=cpu_min_us,
+        cpu_max_us=cpu_max_us,
+        cpu_iqr_us=cpu_iqr_us,
+        repeats_run=repeats_run,
+    )
+
+
 def _op_cov_start(req: dict[str, Any]) -> dict[str, Any]:
     global _cov, _cov_file
     module = req["module"]
@@ -488,6 +755,7 @@ def main(argv: list[str] | None = None) -> int:
         "hello": _op_hello,
         "load": _op_load,
         "call": _op_call,
+        "profile": _op_profile,
         "cov_start": _op_cov_start,
         "cov_stop": _op_cov_stop,
         "shutdown": _op_shutdown,
