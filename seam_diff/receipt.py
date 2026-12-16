@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 import ast
+import datetime
 import html
+import ipaddress
 import json
 import keyword
 import math
+import pathlib
 import re
+import uuid
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, NoReturn
 
-from seam_diff.codec import canon_repr, decode
+from seam_diff.codec import CodecError, canon_repr, decode, validate_encoded
 from seam_diff.model import (
     DISCLAIMER,
     REASON_TEXT,
@@ -117,6 +123,8 @@ def _scaling_dict(scaling: ScalingProbe) -> dict[str, Any]:
                 "new_peak_mem_bytes": int(point.new_peak_mem_bytes),
                 "old_cpu_us": round(float(point.old_cpu_us), 1),
                 "new_cpu_us": round(float(point.new_cpu_us), 1),
+                "old_opcodes": point.old_opcodes,
+                "new_opcodes": point.new_opcodes,
             }
             for point in scaling.points
         ],
@@ -125,6 +133,13 @@ def _scaling_dict(scaling: ScalingProbe) -> dict[str, Any]:
         "old_mem_growth": _round_or_none(scaling.old_mem_growth, 2),
         "new_mem_growth": _round_or_none(scaling.new_mem_growth, 2),
         "scaling_regression": scaling.scaling_regression,
+        "old_opcode_growth": _round_or_none(scaling.old_opcode_growth, 2),
+        "new_opcode_growth": _round_or_none(scaling.new_opcode_growth, 2),
+        "old_class": scaling.old_class,
+        "new_class": scaling.new_class,
+        "old_r_squared": _round_or_none(scaling.old_r_squared, 4),
+        "new_r_squared": _round_or_none(scaling.new_r_squared, 4),
+        "fit_metric": scaling.fit_metric,
     }
 
 
@@ -141,6 +156,10 @@ def _resources_dict(res: ResourceProfile) -> dict[str, Any]:
         "cpu_regression": res.cpu_regression,
         "old_cpu_iqr_us": _round_or_none(res.old_cpu_iqr_us, 1),
         "new_cpu_iqr_us": _round_or_none(res.new_cpu_iqr_us, 1),
+        "old_opcodes": res.old_opcodes,
+        "new_opcodes": res.new_opcodes,
+        "opcode_ratio": _round_or_none(res.opcode_ratio, 2),
+        "opcode_regression": res.opcode_regression,
         "scaling": _scaling_dict(res.scaling) if res.scaling is not None else None,
         "note": res.note,
     }
@@ -297,8 +316,25 @@ _SCALING_KEYS = frozenset(
     }
 )
 _SCALING_POINT_KEYS = frozenset({"size", "old_peak_mem_bytes", "new_peak_mem_bytes", "old_cpu_us", "new_cpu_us"})
+_RESOURCE_OPTIONAL_KEYS = frozenset({"old_opcodes", "new_opcodes", "opcode_ratio", "opcode_regression"})
+_SCALING_OPTIONAL_KEYS = frozenset(
+    {
+        "old_opcode_growth",
+        "new_opcode_growth",
+        "old_class",
+        "new_class",
+        "old_r_squared",
+        "new_r_squared",
+        "fit_metric",
+    }
+)
+_SCALING_POINT_OPTIONAL_KEYS = frozenset({"old_opcodes", "new_opcodes"})
 MAX_MEMORY_BYTES = 10**12
+MAX_OPCODES = 10**12
 MAX_SCALING_ITEMS = 16
+
+_COMPLEXITY_CLASSES = frozenset({"O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n^2)", "O(n^3+)"})
+_FIT_METRICS = frozenset({"opcodes", "cpu_us"})
 
 _STATUSES = frozenset({"modified", "moved", "new", "deleted", "skipped"})
 _NO_VERDICT_STATUSES = frozenset({"skipped", "new", "deleted"})
@@ -452,41 +488,15 @@ def _validate_config(value: Any) -> None:
 
 
 def _validate_encoded(value: Any) -> None:
-    budget = [MAX_ENCODED_NODES]
-
-    def walk(node: Any, depth: int) -> None:
-        budget[0] -= 1
-        if budget[0] < 0:
-            _fail("divergence.args_encoded is too large")
-        if depth > MAX_ENCODED_DEPTH:
-            _fail(f"divergence.args_encoded is nested deeper than {MAX_ENCODED_DEPTH} levels")
-        if node is None or isinstance(node, bool):
-            return
-        if isinstance(node, str):
-            if len(node) > MAX_ENCODED_STRING:
-                _fail("divergence.args_encoded contains an oversized string")
-            return
-        if _is_int(node):
-            return
-        if isinstance(node, float):
-            if not math.isfinite(node):
-                _fail("divergence.args_encoded contains a non-finite number")
-            return
-        if isinstance(node, list):
-            for item in node:
-                walk(item, depth + 1)
-            return
-        if isinstance(node, dict):
-            for key, item in node.items():
-                if not isinstance(key, str):
-                    _fail("divergence.args_encoded object keys must be strings")
-                if len(key) > MAX_ENCODED_STRING:
-                    _fail("divergence.args_encoded contains an oversized key")
-                walk(item, depth + 1)
-            return
-        _fail("divergence.args_encoded must contain only JSON values")
-
-    walk(value, 1)
+    try:
+        validate_encoded(
+            value,
+            max_depth=MAX_ENCODED_DEPTH,
+            max_nodes=MAX_ENCODED_NODES,
+            max_string=MAX_ENCODED_STRING,
+        )
+    except CodecError as exc:
+        _fail(f"divergence.args_encoded: {exc}")
 
 
 def _validate_observation(value: Any, where: str) -> None:
@@ -583,6 +593,7 @@ def _optional_number(
     where: str,
     *,
     min_value: float | None = None,
+    max_value: float | None = None,
 ) -> None:
     value = obj.get(key)
     if value is None:
@@ -591,11 +602,51 @@ def _optional_number(
         _fail(f"{where}.{key} must be null or a finite number")
     if min_value is not None and value < min_value:
         _fail(f"{where}.{key} must be >= {min_value}")
+    if max_value is not None and value > max_value:
+        _fail(f"{where}.{key} must be <= {max_value}")
+
+
+def _optional_int(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    min_value: int = 0,
+    max_value: int = MAX_OPCODES,
+) -> None:
+    value = obj.get(key)
+    if value is None:
+        return
+    if not _is_int(value):
+        _fail(f"{where}.{key} must be null or an integer")
+    if value < min_value:
+        _fail(f"{where}.{key} must be >= {min_value}")
+    if value > max_value:
+        _fail(f"{where}.{key} must be <= {max_value}")
+
+
+def _optional_bool(obj: dict[str, Any], key: str, where: str) -> None:
+    value = obj.get(key)
+    if value is not None and not isinstance(value, bool):
+        _fail(f"{where}.{key} must be null or a boolean")
+
+
+def _optional_choice(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    choices: frozenset[str],
+) -> None:
+    value = obj.get(key)
+    if value is None:
+        return
+    if not isinstance(value, str) or value not in choices:
+        _fail(f"{where}.{key} is invalid")
 
 
 def _validate_scaling(value: Any, where: str) -> None:
     scaling = _require_dict(value, where)
-    _check_exact_keys(scaling, _SCALING_KEYS, where)
+    _check_exact_keys(scaling, _SCALING_KEYS, where, optional=_SCALING_OPTIONAL_KEYS)
     _require_str(scaling, "param", where, non_empty=True, max_len=MAX_SHORT_CHARS)
     sizes = scaling.get("sizes")
     if not isinstance(sizes, list):
@@ -615,20 +666,29 @@ def _validate_scaling(value: Any, where: str) -> None:
     for index, item in enumerate(points):
         point_where = f"{where}.points[{index}]"
         point = _require_dict(item, point_where)
-        _check_exact_keys(point, _SCALING_POINT_KEYS, point_where)
+        _check_exact_keys(point, _SCALING_POINT_KEYS, point_where, optional=_SCALING_POINT_OPTIONAL_KEYS)
         _require_int(point, "size", point_where, min_value=1, max_value=MAX_COUNT)
         for key in ("old_peak_mem_bytes", "new_peak_mem_bytes"):
             _require_int(point, key, point_where, min_value=0, max_value=MAX_MEMORY_BYTES)
         for key in ("old_cpu_us", "new_cpu_us"):
             _require_number(point, key, point_where, min_value=0)
+        for key in ("old_opcodes", "new_opcodes"):
+            _optional_int(point, key, point_where)
     for key in ("old_cpu_growth", "new_cpu_growth", "old_mem_growth", "new_mem_growth"):
         _optional_number(scaling, key, where, min_value=0)
     _require_bool(scaling, "scaling_regression", where)
+    for key in ("old_opcode_growth", "new_opcode_growth"):
+        _optional_number(scaling, key, where, min_value=0)
+    for key in ("old_class", "new_class"):
+        _optional_choice(scaling, key, where, _COMPLEXITY_CLASSES)
+    for key in ("old_r_squared", "new_r_squared"):
+        _optional_number(scaling, key, where, min_value=0, max_value=1)
+    _optional_choice(scaling, "fit_metric", where, _FIT_METRICS)
 
 
 def _validate_resources(value: Any, where: str) -> None:
     res = _require_dict(value, where)
-    _check_exact_keys(res, _RESOURCE_KEYS, where)
+    _check_exact_keys(res, _RESOURCE_KEYS, where, optional=_RESOURCE_OPTIONAL_KEYS)
     _require_int(res, "samples_profiled", where, min_value=0, max_value=MAX_COUNT)
     for key in ("old_peak_mem_bytes", "new_peak_mem_bytes"):
         _require_int(res, key, where, min_value=0, max_value=MAX_MEMORY_BYTES)
@@ -640,6 +700,10 @@ def _validate_resources(value: Any, where: str) -> None:
     _require_number(res, "new_cpu_median_us", where, min_value=0)
     _optional_number(res, "old_cpu_iqr_us", where, min_value=0)
     _optional_number(res, "new_cpu_iqr_us", where, min_value=0)
+    _optional_int(res, "old_opcodes", where)
+    _optional_int(res, "new_opcodes", where)
+    _optional_number(res, "opcode_ratio", where, min_value=0)
+    _optional_bool(res, "opcode_regression", where)
     scaling = res.get("scaling")
     if scaling is not None:
         _validate_scaling(scaling, f"{where}.scaling")
@@ -819,6 +883,8 @@ def _resources_from_dict(raw: dict[str, Any]) -> ResourceProfile:
                     new_peak_mem_bytes=point["new_peak_mem_bytes"],
                     old_cpu_us=float(point["old_cpu_us"]),
                     new_cpu_us=float(point["new_cpu_us"]),
+                    old_opcodes=point.get("old_opcodes"),
+                    new_opcodes=point.get("new_opcodes"),
                 )
                 for point in sc["points"]
             ),
@@ -827,6 +893,13 @@ def _resources_from_dict(raw: dict[str, Any]) -> ResourceProfile:
             old_mem_growth=sc["old_mem_growth"],
             new_mem_growth=sc["new_mem_growth"],
             scaling_regression=sc["scaling_regression"],
+            old_opcode_growth=sc.get("old_opcode_growth"),
+            new_opcode_growth=sc.get("new_opcode_growth"),
+            old_class=sc.get("old_class"),
+            new_class=sc.get("new_class"),
+            old_r_squared=sc.get("old_r_squared"),
+            new_r_squared=sc.get("new_r_squared"),
+            fit_metric=sc.get("fit_metric"),
         )
     return ResourceProfile(
         samples_profiled=raw["samples_profiled"],
@@ -840,6 +913,10 @@ def _resources_from_dict(raw: dict[str, Any]) -> ResourceProfile:
         cpu_regression=raw["cpu_regression"],
         old_cpu_iqr_us=raw["old_cpu_iqr_us"],
         new_cpu_iqr_us=raw["new_cpu_iqr_us"],
+        old_opcodes=raw.get("old_opcodes"),
+        new_opcodes=raw.get("new_opcodes"),
+        opcode_ratio=raw.get("opcode_ratio"),
+        opcode_regression=raw.get("opcode_regression", False),
         scaling=scaling,
         note=raw["note"],
     )
@@ -963,24 +1040,6 @@ def _is_dotted_name(text: object) -> bool:
     return isinstance(text, str) and all(_is_name(part) for part in text.split("."))
 
 
-def _is_literal(text: str | None) -> bool:
-    if text is None:
-        return False
-    try:
-        ast.literal_eval(text)
-    except _LITERAL_ERRORS:
-        return False
-    return True
-
-
-def _parses_as_expr(text: str) -> bool:
-    try:
-        ast.parse(text, mode="eval")
-    except _LITERAL_ERRORS:
-        return False
-    return True
-
-
 def _is_nan_repr(text: str | None) -> bool:
     if text is None:
         return False
@@ -998,6 +1057,161 @@ def _short_exc(exc_type: str | None) -> str | None:
     if not exc_type:
         return None
     return exc_type.rsplit(".", 1)[-1]
+
+
+_SAFE_EXPR_MAX_CHARS = 4096
+_SAFE_EXPR_MAX_DEPTH = 64
+
+
+class _UnsafeExpr(Exception):
+    pass
+
+
+_BUILTIN_CONSTRUCTORS: dict[str, Any] = {
+    "float": float,
+    "complex": complex,
+    "bytearray": bytearray,
+    "range": range,
+    "slice": slice,
+    "set": set,
+    "frozenset": frozenset,
+}
+
+_NAMED_CONSTRUCTORS: dict[str, tuple[Any, str]] = {
+    "Decimal": (Decimal, "from decimal import Decimal"),
+    "Fraction": (Fraction, "from fractions import Fraction"),
+    "UUID": (uuid.UUID, "from uuid import UUID"),
+    "IPv4Address": (ipaddress.IPv4Address, "from ipaddress import IPv4Address"),
+    "IPv6Address": (ipaddress.IPv6Address, "from ipaddress import IPv6Address"),
+    "IPv4Network": (ipaddress.IPv4Network, "from ipaddress import IPv4Network"),
+    "IPv6Network": (ipaddress.IPv6Network, "from ipaddress import IPv6Network"),
+    "IPv4Interface": (ipaddress.IPv4Interface, "from ipaddress import IPv4Interface"),
+    "IPv6Interface": (ipaddress.IPv6Interface, "from ipaddress import IPv6Interface"),
+    "PurePosixPath": (pathlib.PurePosixPath, "from pathlib import PurePosixPath"),
+    "PureWindowsPath": (pathlib.PureWindowsPath, "from pathlib import PureWindowsPath"),
+}
+
+_DATETIME_CONSTRUCTORS = ("date", "time", "datetime", "timedelta", "timezone")
+
+
+def _dotted_parts(node: ast.AST) -> list[str] | None:
+    parts: list[str] = []
+    current = node
+    while isinstance(current, ast.Attribute):
+        parts.append(current.attr)
+        current = current.value
+    if not isinstance(current, ast.Name):
+        return None
+    parts.append(current.id)
+    parts.reverse()
+    return parts
+
+
+def _eval_safe_call(node: ast.Call, imports: set[str], depth: int) -> Any:
+    func = node.func
+    constructor: Any
+    if isinstance(func, ast.Name):
+        if func.id in _BUILTIN_CONSTRUCTORS:
+            constructor = _BUILTIN_CONSTRUCTORS[func.id]
+        elif func.id in _NAMED_CONSTRUCTORS:
+            constructor, import_line = _NAMED_CONSTRUCTORS[func.id]
+            imports.add(import_line)
+        else:
+            raise _UnsafeExpr()
+    elif isinstance(func, ast.Attribute):
+        parts = _dotted_parts(func)
+        if parts == ["re", "compile"]:
+            constructor = re.compile
+            imports.add("import re")
+        elif (
+            parts is not None
+            and len(parts) == 2
+            and parts[0] == "datetime"
+            and parts[1] in _DATETIME_CONSTRUCTORS
+        ):
+            constructor = getattr(datetime, parts[1])
+            imports.add("import datetime")
+        else:
+            raise _UnsafeExpr()
+    else:
+        raise _UnsafeExpr()
+    args = [_eval_safe_node(arg, imports, depth + 1) for arg in node.args]
+    kwargs: dict[str, Any] = {}
+    for keyword in node.keywords:
+        if keyword.arg is None:
+            raise _UnsafeExpr()
+        kwargs[keyword.arg] = _eval_safe_node(keyword.value, imports, depth + 1)
+    try:
+        return constructor(*args, **kwargs)
+    except Exception:
+        raise _UnsafeExpr()
+
+
+def _eval_safe_node(node: ast.AST, imports: set[str], depth: int) -> Any:
+    if depth > _SAFE_EXPR_MAX_DEPTH:
+        raise _UnsafeExpr()
+    if isinstance(node, ast.Constant):
+        value = node.value
+        if value is None or isinstance(value, (bool, int, float, complex, str, bytes)):
+            return value
+        raise _UnsafeExpr()
+    if isinstance(node, ast.List):
+        return [_eval_safe_node(item, imports, depth + 1) for item in node.elts]
+    if isinstance(node, ast.Tuple):
+        return tuple(_eval_safe_node(item, imports, depth + 1) for item in node.elts)
+    if isinstance(node, ast.Set):
+        return {_eval_safe_node(item, imports, depth + 1) for item in node.elts}
+    if isinstance(node, ast.Dict):
+        result: dict[Any, Any] = {}
+        for key_node, value_node in zip(node.keys, node.values):
+            if key_node is None:
+                raise _UnsafeExpr()
+            result[_eval_safe_node(key_node, imports, depth + 1)] = _eval_safe_node(
+                value_node, imports, depth + 1
+            )
+        return result
+    if isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
+        operand = node.operand.value
+        if isinstance(operand, (int, float, complex)) and not isinstance(operand, bool):
+            if isinstance(node.op, ast.USub):
+                return -operand
+            if isinstance(node.op, ast.UAdd):
+                return +operand
+        raise _UnsafeExpr()
+    if isinstance(node, ast.Attribute):
+        parts = _dotted_parts(node)
+        if parts == ["datetime", "timezone", "utc"]:
+            imports.add("import datetime")
+            return datetime.timezone.utc
+        raise _UnsafeExpr()
+    if isinstance(node, ast.Call):
+        return _eval_safe_call(node, imports, depth)
+    raise _UnsafeExpr()
+
+
+def _eval_safe_expr(text: str | None) -> tuple[Any, set[str]] | None:
+    if text is None:
+        return None
+    stripped = text.strip()
+    if not stripped or len(stripped) > _SAFE_EXPR_MAX_CHARS:
+        return None
+    try:
+        tree = ast.parse(stripped, mode="eval")
+    except _LITERAL_ERRORS:
+        return None
+    imports: set[str] = set()
+    try:
+        value = _eval_safe_node(tree.body, imports, 0)
+    except _UnsafeExpr:
+        return None
+    except Exception:
+        return None
+    return value, imports
+
+
+def _analyze_safe_expr(text: str | None) -> set[str] | None:
+    evaluated = _eval_safe_expr(text)
+    return None if evaluated is None else evaluated[1]
 
 
 def _callable_target(result: FunctionResult) -> tuple[str, str, str] | None:
@@ -1038,7 +1252,7 @@ def _render(text: str, spread: bool) -> str:
     return _spread_repr(text) if spread else text
 
 
-def _rebuild_call(encoded: Any) -> tuple[tuple[str, ...], dict[str, str]] | None:
+def _rebuild_call(encoded: Any) -> tuple[tuple[str, ...], dict[str, str], set[str]] | None:
     if encoded is None:
         return None
     try:
@@ -1056,22 +1270,29 @@ def _rebuild_call(encoded: Any) -> tuple[tuple[str, ...], dict[str, str]] | None
         if not _is_name(key):
             return None
         kwargs[key] = canon_repr(value)
-    if not all(_parses_as_expr(arg) for arg in args):
-        return None
-    if not all(_parses_as_expr(value) for value in kwargs.values()):
-        return None
-    return args, kwargs
+    imports: set[str] = set()
+    for text in (*args, *kwargs.values()):
+        analyzed = _analyze_safe_expr(text)
+        if analyzed is None:
+            return None
+        imports.update(analyzed)
+    return args, kwargs, imports
 
 
-def _valid_call(div: Divergence) -> tuple[tuple[str, ...], dict[str, str]] | None:
+def _valid_call(div: Divergence) -> tuple[tuple[str, ...], dict[str, str], set[str]] | None:
     args = tuple(div.args_repr)
     kwargs = dict(div.kwargs_repr)
-    if (
-        all(_is_literal(arg) for arg in args)
-        and all(_is_literal(value) for value in kwargs.values())
-        and all(_is_name(key) for key in kwargs)
-    ):
-        return args, kwargs
+    imports: set[str] = set()
+    if all(_is_name(key) for key in kwargs):
+        ok = True
+        for text in (*args, *kwargs.values()):
+            analyzed = _analyze_safe_expr(text)
+            if analyzed is None:
+                ok = False
+                break
+            imports.update(analyzed)
+        if ok:
+            return args, kwargs, imports
     return _rebuild_call(div.args_encoded)
 
 
@@ -1100,34 +1321,98 @@ def _type_name(value: Any) -> str | None:
     return cls.__name__
 
 
-def _distinguish(old_value: Any, new_repr: str | None) -> tuple[tuple[str, ...], bool] | None:
-    """Extra assertions for values Python compares equal: 1 vs 1.0, True vs 1, 0.0 vs -0.0.
+_TYPE_ASSERTS: dict[type, tuple[str, str]] = {
+    Decimal: ("Decimal", "from decimal import Decimal"),
+    Fraction: ("Fraction", "from fractions import Fraction"),
+    uuid.UUID: ("UUID", "from uuid import UUID"),
+    ipaddress.IPv4Address: ("IPv4Address", "from ipaddress import IPv4Address"),
+    ipaddress.IPv6Address: ("IPv6Address", "from ipaddress import IPv6Address"),
+    ipaddress.IPv4Network: ("IPv4Network", "from ipaddress import IPv4Network"),
+    ipaddress.IPv6Network: ("IPv6Network", "from ipaddress import IPv6Network"),
+    ipaddress.IPv4Interface: ("IPv4Interface", "from ipaddress import IPv4Interface"),
+    ipaddress.IPv6Interface: ("IPv6Interface", "from ipaddress import IPv6Interface"),
+    pathlib.PurePosixPath: ("PurePosixPath", "from pathlib import PurePosixPath"),
+    pathlib.PureWindowsPath: ("PureWindowsPath", "from pathlib import PureWindowsPath"),
+    datetime.date: ("datetime.date", "import datetime"),
+    datetime.time: ("datetime.time", "import datetime"),
+    datetime.datetime: ("datetime.datetime", "import datetime"),
+    datetime.timedelta: ("datetime.timedelta", "import datetime"),
+    datetime.timezone: ("datetime.timezone", "import datetime"),
+    re.Pattern: ("re.Pattern", "import re"),
+}
 
-    Returns (lines, needs_math) or None when no Python assertion tells the two apart.
+
+def _type_assert_info(value: Any) -> tuple[str, str] | None:
+    info = _TYPE_ASSERTS.get(type(value))
+    if info is not None:
+        return info
+    name = _type_name(value)
+    if name is None:
+        return None
+    return name, ""
+
+
+def _has_nan(value: Any, depth: int = 0) -> bool:
+    if depth > 32:
+        return True
+    if isinstance(value, float):
+        return math.isnan(value)
+    if isinstance(value, Decimal):
+        return value.is_nan()
+    if isinstance(value, complex):
+        return math.isnan(value.real) or math.isnan(value.imag)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_has_nan(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return any(
+            _has_nan(key, depth + 1) or _has_nan(item, depth + 1) for key, item in value.items()
+        )
+    return False
+
+
+def _distinguish(old_value: Any, new_repr: str | None) -> tuple[tuple[str, ...], set[str]] | None:
+    """Extra assertions for values Python compares equal: 1 vs 1.0, True vs 1, 0.0 vs -0.0, -0 vs 0.
+
+    Returns (lines, import lines) or None when no Python assertion tells the two apart.
     """
-    if new_repr is None or not _is_literal(new_repr):
-        return (), False
-    new_value = ast.literal_eval(new_repr)
-    if old_value != new_value:
-        return (), False
+    evaluated = _eval_safe_expr(new_repr)
+    if evaluated is None:
+        return (), set()
+    new_value = evaluated[0]
+    try:
+        equal = bool(old_value == new_value)
+    except Exception:
+        return None
+    if not equal:
+        return (), set()
     if type(old_value) is not type(new_value):
-        name = _type_name(old_value)
-        if name is None:
+        info = _type_assert_info(old_value)
+        if info is None:
             return None
-        return (f"    assert type(_seam_result) is {name}",), False
+        name, import_line = info
+        return (f"    assert type(_seam_result) is {name}",), ({import_line} if import_line else set())
     if isinstance(old_value, float) and math.copysign(1.0, old_value) != math.copysign(1.0, new_value):
         sign = "-1.0" if math.copysign(1.0, old_value) < 0 else "1.0"
-        return (f"    assert math.copysign(1, _seam_result) == {sign}",), True
+        return (f"    assert math.copysign(1, _seam_result) == {sign}",), {"import math"}
+    if (
+        isinstance(old_value, Decimal)
+        and isinstance(new_value, Decimal)
+        and old_value == 0
+        and new_value == 0
+        and old_value.is_signed() != new_value.is_signed()
+    ):
+        marker = "" if old_value.is_signed() else "not "
+        return (f"    assert {marker}_seam_result.is_signed()",), set()
     return None
 
 
 def _post_state(text: str | None) -> tuple[list[Any], dict[Any, Any]] | None:
     if text is None:
         return None
-    try:
-        value = ast.literal_eval(text)
-    except _LITERAL_ERRORS:
+    evaluated = _eval_safe_expr(text)
+    if evaluated is None:
         return None
+    value = evaluated[0]
     if not isinstance(value, tuple) or len(value) != 2:
         return None
     post_args, post_kwargs = value
@@ -1136,35 +1421,71 @@ def _post_state(text: str | None) -> tuple[list[Any], dict[Any, Any]] | None:
     return list(post_args), post_kwargs
 
 
+def _import_symbol(line: str) -> str:
+    if line.startswith("import "):
+        return line[len("import ") :].strip()
+    if line.startswith("from ") and " import " in line:
+        return line.rsplit(" import ", 1)[1].strip()
+    return line
+
+
+def _finish_snippet(
+    imports: set[str],
+    module: str,
+    imported_name: str,
+    test_stem: str,
+    body: list[str],
+) -> str | None:
+    for line in imports:
+        if _import_symbol(line) == imported_name:
+            return None
+    plain = sorted(line for line in imports if line.startswith("import "))
+    froms = sorted(line for line in imports if line.startswith("from "))
+    header = "\n".join([*plain, *froms, f"from {module} import {imported_name}"])
+    return f"{header}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n" + "\n".join(body)
+
+
 def _return_snippet(
     test_stem: str,
     imported_name: str,
     module: str,
     call: str,
     div: Divergence,
+    call_imports: set[str],
     *,
     spread: bool,
 ) -> str | None:
     old_text = div.old.value_repr
     if old_text is None:
         return None
-    imports = [f"from {module} import {imported_name}"]
+    imports = set(call_imports)
     if _is_nan_repr(old_text):
-        imports.insert(0, "import math")
+        imports.add("import math")
         body = [f"    _seam_result = {call}", "    assert math.isnan(_seam_result)"]
-    else:
-        if not _is_literal(old_text):
-            return None
-        extra = _distinguish(ast.literal_eval(old_text), div.new.value_repr)
-        if extra is None:
-            return None
-        extra_lines, needs_math = extra
-        if needs_math:
-            imports.insert(0, "import math")
-        body = [f"    _seam_result = {call}", f"    assert _seam_result == {_render(old_text, spread)}"]
-        body.extend(extra_lines)
-    header = "\n".join(imports)
-    return f"{header}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n" + "\n".join(body)
+        return _finish_snippet(imports, module, imported_name, test_stem, body)
+    evaluated = _eval_safe_expr(old_text)
+    if evaluated is None:
+        return None
+    old_value, old_imports = evaluated
+    if isinstance(old_value, Decimal) and old_value.is_nan():
+        imports.update(old_imports)
+        if old_value.is_snan():
+            check = "isinstance(_seam_result, Decimal) and _seam_result.is_snan()"
+        else:
+            check = "isinstance(_seam_result, Decimal) and _seam_result.is_nan()"
+        body = [f"    _seam_result = {call}", f"    assert {check}"]
+        return _finish_snippet(imports, module, imported_name, test_stem, body)
+    if _has_nan(old_value):
+        return None
+    extra = _distinguish(old_value, div.new.value_repr)
+    if extra is None:
+        return None
+    extra_lines, extra_imports = extra
+    imports.update(old_imports)
+    imports.update(extra_imports)
+    body = [f"    _seam_result = {call}", f"    assert _seam_result == {_render(old_text, spread)}"]
+    body.extend(extra_lines)
+    return _finish_snippet(imports, module, imported_name, test_stem, body)
 
 
 def _raise_snippet(
@@ -1173,6 +1494,7 @@ def _raise_snippet(
     module: str,
     call: str,
     div: Divergence,
+    call_imports: set[str],
     *,
     with_message: bool,
 ) -> str | None:
@@ -1180,10 +1502,10 @@ def _raise_snippet(
     if spec is None:
         return None
     name, import_line = spec
-    imports = ["import pytest"]
+    imports = set(call_imports)
+    imports.add("import pytest")
     if import_line is not None:
-        imports.append(import_line)
-    imports.append(f"from {module} import {imported_name}")
+        imports.add(import_line)
     if with_message:
         if div.old.exc_msg is None:
             return None
@@ -1198,8 +1520,7 @@ def _raise_snippet(
             f"        {call}",
             f"    assert type(exc_info.value) is {name}",
         ]
-    header = "\n".join(imports)
-    return f"{header}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n" + "\n".join(body)
+    return _finish_snippet(imports, module, imported_name, test_stem, body)
 
 
 def _mutation_snippet(
@@ -1210,6 +1531,7 @@ def _mutation_snippet(
     args: tuple[str, ...],
     kwargs: dict[str, str],
     div: Divergence,
+    call_imports: set[str],
     *,
     spread: bool,
 ) -> str | None:
@@ -1221,28 +1543,36 @@ def _mutation_snippet(
     post_args, post_kwargs = post
     if len(post_args) < len(args):
         return None
+    imports = set(call_imports)
     setup: list[str] = []
     call_parts: list[str] = []
     asserts: list[str] = []
     for index, text in enumerate(args):
+        post_repr = canon_repr(post_args[index])
+        post_imports = _analyze_safe_expr(post_repr)
+        if post_imports is None:
+            return None
+        imports.update(post_imports)
         local = f"arg{index}"
         setup.append(f"    {local} = {_render(text, spread)}")
         call_parts.append(local)
-        asserts.append(f"    assert {local} == {_render(canon_repr(post_args[index]), spread)}")
+        asserts.append(f"    assert {local} == {_render(post_repr, spread)}")
     for key in sorted(kwargs):
         if key not in post_kwargs:
             return None
+        post_repr = canon_repr(post_kwargs[key])
+        post_imports = _analyze_safe_expr(post_repr)
+        if post_imports is None:
+            return None
+        imports.update(post_imports)
         local = f"kw_{key}"
         setup.append(f"    {local} = {_render(kwargs[key], spread)}")
         call_parts.append(f"{key}={local}")
-        asserts.append(f"    assert {local} == {_render(canon_repr(post_kwargs[key]), spread)}")
+        asserts.append(f"    assert {local} == {_render(post_repr, spread)}")
     if not setup:
         return None
     body = setup + [f"    {call_target}({', '.join(call_parts)})"] + asserts
-    return (
-        f"from {module} import {imported_name}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n"
-        + "\n".join(body)
-    )
+    return _finish_snippet(imports, module, imported_name, test_stem, body)
 
 
 def _build_snippet(result: FunctionResult, *, spread: bool) -> str | None:
@@ -1259,16 +1589,26 @@ def _build_snippet(result: FunctionResult, *, spread: bool) -> str | None:
     call_args = _valid_call(div)
     if call_args is None:
         return None
-    args, kwargs = call_args
+    args, kwargs, call_imports = call_args
     call = f"{call_target}({_call_args(args, kwargs, spread=spread)})"
     if div.field == "mutation":
         snippet = _mutation_snippet(
-            test_stem, imported_name, call_target, module, args, kwargs, div, spread=spread
+            test_stem, imported_name, call_target, module, args, kwargs, div, call_imports, spread=spread
         )
     elif div.old.kind == "raise":
-        snippet = _raise_snippet(test_stem, imported_name, module, call, div, with_message=div.field == "message")
+        snippet = _raise_snippet(
+            test_stem,
+            imported_name,
+            module,
+            call,
+            div,
+            call_imports,
+            with_message=div.field == "message",
+        )
     elif div.old.kind == "return":
-        snippet = _return_snippet(test_stem, imported_name, module, call, div, spread=spread)
+        snippet = _return_snippet(
+            test_stem, imported_name, module, call, div, call_imports, spread=spread
+        )
     else:
         return None
     if snippet is None:
@@ -1471,6 +1811,8 @@ def _resource_advisory(res: ResourceProfile) -> str:
         tripped.append("peak memory")
     if res.cpu_regression:
         tripped.append("CPU time")
+    if res.opcode_regression:
+        tripped.append("deterministic opcodes")
     if res.scaling is not None and res.scaling.scaling_regression:
         tripped.append("empirical scaling")
     if len(tripped) == 1:
@@ -1483,6 +1825,38 @@ def _resource_advisory(res: ResourceProfile) -> str:
     )
 
 
+def _fmt_class(value: str | None) -> str:
+    return value if value is not None else "—"
+
+
+def _fmt_r2(value: float | None) -> str:
+    return "—" if value is None else f"{float(value):.3f}"
+
+
+def _scaling_line(scaling: ScalingProbe) -> str:
+    sizes = ", ".join(str(size) for size in scaling.sizes)
+    parts = [
+        f"CPU growth {_fmt_ratio(scaling.old_cpu_growth)} → {_fmt_ratio(scaling.new_cpu_growth)}",
+        f"memory growth {_fmt_ratio(scaling.old_mem_growth)} → {_fmt_ratio(scaling.new_mem_growth)}",
+    ]
+    if scaling.old_opcode_growth is not None or scaling.new_opcode_growth is not None:
+        parts.append(
+            f"opcode growth {_fmt_ratio(scaling.old_opcode_growth)} → "
+            f"{_fmt_ratio(scaling.new_opcode_growth)}"
+        )
+    line = f"Empirical scaling ({_plain(_cut(scaling.param))}, {sizes}): {'; '.join(parts)}"
+    if scaling.old_class is not None or scaling.new_class is not None:
+        metric = scaling.fit_metric if scaling.fit_metric is not None else "cpu_us"
+        old_r2 = _fmt_r2(scaling.old_r_squared)
+        new_r2 = _fmt_r2(scaling.new_r_squared)
+        r2_text = f"R^2={old_r2}" if old_r2 == new_r2 else f"R^2={old_r2}→{new_r2}"
+        line += (
+            f" · class {_fmt_class(scaling.old_class)} → {_fmt_class(scaling.new_class)}"
+            f" ({metric}, {r2_text})"
+        )
+    return line
+
+
 def _resource_lines(res: ResourceProfile) -> list[str]:
     lines = [
         f"Peak memory: {_fmt_bytes(res.old_peak_mem_bytes)} → {_fmt_bytes(res.new_peak_mem_bytes)}"
@@ -1490,14 +1864,16 @@ def _resource_lines(res: ResourceProfile) -> list[str]:
         f"Median CPU: {_fmt_us(res.old_cpu_median_us)} → {_fmt_us(res.new_cpu_median_us)}"
         f" ({_fmt_ratio(res.cpu_ratio)})",
     ]
+    if res.old_opcodes is not None and res.new_opcodes is not None:
+        ratio = res.opcode_ratio
+        if ratio is None and res.old_opcodes > 0:
+            ratio = res.new_opcodes / res.old_opcodes
+        lines.append(
+            f"Deterministic opcodes: {res.old_opcodes:,} → {res.new_opcodes:,} ({_fmt_ratio(ratio)})"
+        )
     scaling = res.scaling
     if scaling is not None and scaling.points:
-        sizes = ", ".join(str(size) for size in scaling.sizes)
-        lines.append(
-            f"Empirical scaling ({_plain(_cut(scaling.param))}, {sizes}): "
-            f"CPU growth {_fmt_ratio(scaling.old_cpu_growth)} → {_fmt_ratio(scaling.new_cpu_growth)}; "
-            f"memory growth {_fmt_ratio(scaling.old_mem_growth)} → {_fmt_ratio(scaling.new_mem_growth)}"
-        )
+        lines.append(_scaling_line(scaling))
     if res.note:
         lines.append(f"Note: {_plain(_cut(res.note))}")
     return lines

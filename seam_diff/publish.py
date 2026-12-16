@@ -129,6 +129,7 @@ def _count_resource_regressions(receipt_data: dict[str, Any]) -> int:
         if (
             resources.get("mem_regression") is True
             or resources.get("cpu_regression") is True
+            or resources.get("opcode_regression") is True
             or (isinstance(scaling, dict) and scaling.get("scaling_regression") is True)
         ):
             count += 1

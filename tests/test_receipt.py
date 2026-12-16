@@ -3,16 +3,21 @@ from __future__ import annotations
 
 import ast
 import copy
+import datetime
 import importlib
+import ipaddress
 import json
 import re
 import sys
-from pathlib import Path
+import uuid
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import pytest
 
-from seam_diff.codec import encode
+from seam_diff.codec import canon_repr, encode
 from seam_diff.model import (
     DISCLAIMER,
     REASON_TEXT,
@@ -2258,6 +2263,8 @@ def test_resources_serializes_and_roundtrips() -> None:
                     "new_peak_mem_bytes": 8192,
                     "old_cpu_us": 100.0,
                     "new_cpu_us": 200.1,
+                    "old_opcodes": None,
+                    "new_opcodes": None,
                 },
                 {
                     "size": 256,
@@ -2265,6 +2272,8 @@ def test_resources_serializes_and_roundtrips() -> None:
                     "new_peak_mem_bytes": 32768,
                     "old_cpu_us": 400.0,
                     "new_cpu_us": 801.5,
+                    "old_opcodes": None,
+                    "new_opcodes": None,
                 },
                 {
                     "size": 1024,
@@ -2272,6 +2281,8 @@ def test_resources_serializes_and_roundtrips() -> None:
                     "new_peak_mem_bytes": 131072,
                     "old_cpu_us": 1600.0,
                     "new_cpu_us": 3205.5,
+                    "old_opcodes": None,
+                    "new_opcodes": None,
                 },
             ],
             "old_cpu_growth": 1.5,
@@ -2279,7 +2290,18 @@ def test_resources_serializes_and_roundtrips() -> None:
             "old_mem_growth": 1.2,
             "new_mem_growth": 2.0,
             "scaling_regression": False,
+            "old_opcode_growth": None,
+            "new_opcode_growth": None,
+            "old_class": None,
+            "new_class": None,
+            "old_r_squared": None,
+            "new_r_squared": None,
+            "fit_metric": None,
         },
+        "old_opcodes": None,
+        "new_opcodes": None,
+        "opcode_ratio": None,
+        "opcode_regression": False,
         "note": "warm caches",
     }
     assert validate_receipt_dict(data) == data
