@@ -67,7 +67,8 @@ def _describe(obs, show_args: bool = False) -> str:
     elif obs.kind == "io":
         text = f"did IO ({obs.io_event})"
     else:
-        text = {"timeout": "timed out", "crash": "crashed"}.get(obs.kind, obs.kind)
+        kind = obs.kind if isinstance(obs.kind, str) else str(obs.kind)
+        text = {"timeout": "timed out", "crash": "crashed"}.get(kind, kind)
     if show_args and obs.mutated_repr:
         text += f"; args after call {obs.mutated_repr}"
     return text
@@ -128,7 +129,7 @@ def _cmd_repro(args: argparse.Namespace) -> int:
     receipt_path = Path(args.receipt)
     try:
         text = receipt_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"cannot read receipt {receipt_path}: {exc}", file=sys.stderr)
         return EXIT_TOOL_ERROR
     try:
@@ -166,15 +167,29 @@ def _cmd_repro(args: argparse.Namespace) -> int:
         )
         return EXIT_TOOL_ERROR
     try:
-        call_args, call_kwargs = decode(div["args_encoded"])
-    except (CodecError, KeyError, TypeError, ValueError) as exc:
+        decoded = decode(div["args_encoded"])
+        if not isinstance(decoded, (tuple, list)) or len(decoded) != 2:
+            raise TypeError("encoded counterexample must be a (args, kwargs) pair")
+        raw_args, raw_kwargs = decoded
+        if not isinstance(raw_args, (tuple, list)) or not isinstance(raw_kwargs, dict):
+            raise TypeError("encoded counterexample args must be a sequence and kwargs a mapping")
+        call_args = tuple(raw_args)
+        call_kwargs = dict(raw_kwargs)
+    except (CodecError, IndexError, KeyError, TypeError, ValueError) as exc:
         print(f"cannot decode stored counterexample for {args.fn}: {exc}", file=sys.stderr)
         return EXIT_TOOL_ERROR
-    path = entry["path"]
+    path = entry.get("path")
+    base_sha = data.get("base_sha")
+    head_sha = data.get("head_sha")
+    seed = data.get("seed")
+    if not isinstance(path, str) or not isinstance(base_sha, str) or not isinstance(head_sha, str) or not isinstance(seed, int) or isinstance(seed, bool):
+        print(f"invalid receipt {receipt_path}: missing required replay fields", file=sys.stderr)
+        return EXIT_TOOL_ERROR
     old_path = entry.get("old_path") or path
-    cfg = data.get("config", {})
+    raw_cfg = data.get("config")
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
     repo = Path(args.repo).resolve()
-    with worktrees(repo, data["base_sha"], data["head_sha"]) as (base_root, head_root):
+    with worktrees(repo, base_sha, head_sha) as (base_root, head_root):
         with WorkerPool(base_root, head_root) as pool:
             for handle, mod in ((pool.old, module_name(old_path)), (pool.new, module_name(path))):
                 loaded = handle.load(mod, qualname)
@@ -182,8 +197,8 @@ def _cmd_repro(args: argparse.Namespace) -> int:
                     print(f"load failed: {loaded.error}: {loaded.detail}", file=sys.stderr)
                     return EXIT_TOOL_ERROR
             timeout = float(cfg.get("timeout_s", 2.0))
-            old = pool.old.call(module_name(old_path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
-            new = pool.new.call(module_name(path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
+            old = pool.old.call(module_name(old_path), qualname, call_args, call_kwargs, seed, timeout)
+            new = pool.new.call(module_name(path), qualname, call_args, call_kwargs, seed, timeout)
     if "io" in (old.kind, new.kind):
         print(f"input: {qualname}({call})\nreplay did IO ({old.io_event or new.io_event}); not comparable", file=sys.stderr)
         return EXIT_TOOL_ERROR
