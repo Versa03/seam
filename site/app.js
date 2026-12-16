@@ -146,17 +146,17 @@ const PRESETS = {
   },
   resources: {
     receiptKey: "resources",
-    number: "Phase 3.6",
+    number: "Resources",
     branch: "refactor/perfkit-helpers",
     filename: "perfkit.py",
-    title: "refactor: simplify perfkit helpers (opcodes & empirical scaling advisory)",
+    title: "refactor: simplify perfkit helpers",
     url: "https://github.com/Versa03/seam/tree/main/fixtures/pairs",
     linkLabel: "Browse fixtures ->",
     unitTests: "Unit tests: all passing",
-    timing: "500 inputs + 5-6 point empirical scaling probe",
-    commentMeta: "seam/v1 · advisory deterministic opcodes + empirical complexity fit + peak mem + CPU",
+    timing: "500 inputs + 5-6 point scaling probe",
+    commentMeta: "seam/v1 · deterministic opcodes, complexity fit & memory",
     caption:
-      "All three functions preserve behavior (NO DIVERGENCE FOUND). Seam keeps behavioral verdicts untouched while surfacing advisory regressions: sum_squares allocates 430x peak memory, count_matching_pairs runs 13,849 -> 1,445,137 deterministic opcodes (104.35x) and fits O(n) -> O(n^2) with R^2=1.000 across 5 scaling points, and running_totals stays clean with zero false positives.",
+      "All three functions preserve behavior. Seam flags sum_squares (430x peak memory) and count_matching_pairs (104.35x opcodes, O(n) -> O(n^2), R^2=1.000) while running_totals stays clean.",
     diff: [
       "@@ -1,19 +1,22 @@",
       "+import itertools",
@@ -905,28 +905,16 @@ function selectScenario(scenario, { viaKeyboard = false } = {}) {
   renderActiveScenario({ animate: !viaKeyboard });
 }
 
-function renderTaxonomy(filter = "all", animate = false) {
+function renderTaxonomy() {
   const grid = document.getElementById("taxonomy-grid");
+  if (!grid) return;
   grid.replaceChildren();
-  const items = filter === "all" ? TAXONOMY : TAXONOMY.filter((i) => i.cat === filter);
-  items.forEach((item, index) => {
-    const card = el("div", "tax-card");
-    const top = el("div", "tax-top");
-    top.append(el("code", "tax-code", item.code));
-    top.append(el("span", "tax-cat", item.cat));
-    card.append(top);
-    card.append(el("p", "", item.text));
-    if (animate) {
-      card.dataset.entering = "true";
-      card.style.transitionDelay = `${Math.min(index * 30, 180)}ms`;
-    }
-    grid.append(card);
-    if (animate) {
-      requestAnimationFrame(() => {
-        delete card.dataset.entering;
-      });
-    }
-  });
+  for (const item of TAXONOMY) {
+    const row = el("div", "tax-row");
+    row.append(el("code", "tax-code", item.code));
+    row.append(el("span", "", item.text));
+    grid.append(row);
+  }
 }
 
 function wireEvents() {
@@ -1040,7 +1028,7 @@ function runCustomValidation() {
 
 async function init() {
   buildTabOverlay();
-  renderTaxonomy("all", false);
+  renderTaxonomy();
   wireEvents();
   initTooltips();
   syncTabClip(true);

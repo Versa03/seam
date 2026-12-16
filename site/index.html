@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Seam | Differential Fuzzing Receipts for Python Refactor PRs</title>
-  <meta name="description" content="Seam checks Python refactor PRs that claim no behavior change by running old and new functions side by side on generated inputs and posting a structured GitHub PR receipt.">
+  <meta name="description" content="Seam checks Python refactor PRs by running old and new functions side by side on generated inputs and posting a single sticky receipt.">
   <meta property="og:title" content="Seam | Differential Fuzzing Receipts for Python Refactor PRs">
-  <meta property="og:description" content="Shrunk counterexamples, branch coverage, and honest UNVERIFIABLE reasons posted directly on your Python refactor PRs.">
+  <meta property="og:description" content="Shrunk counterexamples, deterministic opcodes, OS worker sandboxing, and honest UNVERIFIABLE reasons on Python refactor PRs.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://versa03.github.io/seam/">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090b10'/%3E%3Cpath d='M9 8v16M23 8v16M9 12h14M9 16h14M9 20h14' stroke='%23f59e0b' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -27,10 +27,8 @@
         <span class="brand-tag">v0.1.0</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="#playground">Playground</a>
-        <a href="#security">Security</a>
-        <a href="#taxonomy">Taxonomy</a>
-        <a href="#proof">Proof bar</a>
+        <a href="#playground">Demo</a>
+        <a href="#how-it-works">How it works</a>
         <a href="#quickstart">Quickstart</a>
         <a class="btn btn-sm btn-outline" href="https://github.com/Versa03/seam" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
@@ -40,20 +38,15 @@
   <main id="top">
     <section class="hero">
       <div class="hero-grid" aria-hidden="true"></div>
-      <div class="container hero-inner">
-        <div class="hero-copy">
-          <p class="eyebrow">Python 3.11+ · MIT · Differential fuzzing for refactor PRs</p>
-          <h1>Receipts for &ldquo;no behavior change&rdquo; refactors.</h1>
-          <p class="lead">
-            Coding agents send clean refactor PRs whose tests stay green while edge cases shift.
-            Seam pairs each changed Python function across git refs, executes old and new versions side by side on generated inputs,
-            profiles deterministic opcodes with empirical complexity fits, sandboxes workers at the OS level,
-            and posts a single sticky receipt on the pull request.
-          </p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="#playground">Explore live receipts</a>
-            <a class="btn btn-outline" href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">Open live PR #1</a>
-          </div>
+      <div class="container hero-stack">
+        <p class="eyebrow">Python 3.11+ · MIT</p>
+        <h1>Receipts for &ldquo;no behavior change&rdquo; refactors.</h1>
+        <p class="lead">
+          Seam runs old and new Python functions side by side on generated inputs, profiles deterministic opcodes and memory, and posts one sticky receipt on your pull request.
+        </p>
+
+        <div class="hero-bar">
+          <a class="btn btn-primary" href="#playground">Try live receipts</a>
           <div class="install-bar" role="group" aria-label="Install command">
             <span class="install-prompt" aria-hidden="true">$</span>
             <code id="install-cmd">pip install "git+https://github.com/Versa03/seam.git"</code>
@@ -62,52 +55,43 @@
               <span class="copy-state copy-done" aria-hidden="true">Copied</span>
             </button>
           </div>
-          <ul class="hero-badges" aria-label="Capabilities">
-            <li class="hero-badge">Deterministic opcodes + <code>R^2</code> fit</li>
-            <li class="hero-badge">OS-level worker sandbox</li>
-            <li class="hero-badge">13+ stdlib types replayed</li>
-            <li class="hero-badge">120 / 120 fixtures</li>
-          </ul>
         </div>
 
-        <aside class="hero-verdicts" aria-label="Three verdicts">
-          <div class="verdict-card verdict-div" data-tip="Fails check run when fail_on_divergence = true">
+        <div class="verdict-strip" aria-label="Three verdicts">
+          <div class="verdict-item verdict-div">
             <div class="verdict-head">
               <span class="dot dot-red" aria-hidden="true"></span>
-              <span class="verdict-title">DIVERGENCE</span>
+              <span>DIVERGENCE</span>
               <span class="verdict-code">exit 1</span>
             </div>
-            <p>Shrunk counterexample, old and new observations, a local <code>seam repro</code> command, and a copy-pasteable <code>pytest</code> snippet.</p>
+            <p>Shrunk counterexample, <code>seam repro</code>, and runnable <code>pytest</code> snippet.</p>
           </div>
-          <div class="verdict-card verdict-clean" data-tip="Requires at least 100 valid non-rejected inputs">
+          <div class="verdict-item verdict-clean">
             <div class="verdict-head">
               <span class="dot dot-green" aria-hidden="true"></span>
-              <span class="verdict-title">NO DIVERGENCE FOUND</span>
+              <span>NO DIVERGENCE FOUND</span>
               <span class="verdict-code">exit 0</span>
             </div>
-            <p>Exact input count, old vs new branch coverage, unreached branches, and advisory profiling: deterministic bytecode + C-call opcodes, 5-6 point empirical complexity fit (<code>O(1)</code>..<code>O(n^3+)</code> with <code>R^2</code>), peak memory, and median CPU.</p>
+            <p>Branch coverage, deterministic opcodes with <code>R^2</code> fit, and peak memory.</p>
           </div>
-          <div class="verdict-card verdict-unv" data-tip="Concludes neutral so reviewers know what to read by hand">
+          <div class="verdict-item verdict-unv">
             <div class="verdict-head">
               <span class="dot dot-muted" aria-hidden="true"></span>
-              <span class="verdict-title">UNVERIFIABLE</span>
+              <span>UNVERIFIABLE</span>
               <span class="verdict-code">11 codes</span>
             </div>
-            <p>Explicit reason code such as <code>io_static</code>, <code>nondeterministic</code>, or <code>needs_receiver</code> so reviewers know where to focus.</p>
+            <p>Explicit reason code when Seam cannot check a function.</p>
           </div>
-        </aside>
+        </div>
       </div>
     </section>
 
     <section id="playground" class="section">
       <div class="container">
         <div class="section-head">
-          <div>
-            <p class="eyebrow">Interactive demo</p>
-            <h2>Live pull-request receipts from <code>Versa03/seam</code></h2>
-          </div>
+          <h2>Interactive receipt demo</h2>
           <p class="section-note">
-            Rendered from schema-checked <code>seam/v1</code> JSON produced by Seam. Use pointer clicks or keys <kbd>1</kbd>-<kbd>5</kbd>.
+            Real <code>seam/v1</code> receipts from <code>Versa03/seam</code>. Switch tabs or press <kbd>1</kbd>-<kbd>5</kbd>.
           </p>
         </div>
 
@@ -115,15 +99,15 @@
           <div class="scenario-tabs" id="scenario-tabs" role="tablist" aria-label="Demo pull request scenarios">
             <button class="tab active" type="button" role="tab" aria-selected="true" data-scenario="pr1">
               <span class="dot dot-red" aria-hidden="true"></span>
-              <span>PR #1 · DIVERGENCE</span>
+              <span>PR #1 · Divergence</span>
             </button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr2">
               <span class="dot dot-green" aria-hidden="true"></span>
-              <span>PR #2 · NO DIVERGENCE FOUND</span>
+              <span>PR #2 · Clean</span>
             </button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr3">
               <span class="dot dot-muted" aria-hidden="true"></span>
-              <span>PR #3 · UNVERIFIABLE</span>
+              <span>PR #3 · Unverifiable</span>
             </button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="resources">
               <span class="dot dot-amber" aria-hidden="true"></span>
@@ -131,7 +115,7 @@
             </button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="custom">
               <span class="dot dot-amber" aria-hidden="true"></span>
-              <span>Paste receipt.json</span>
+              <span>Paste JSON</span>
             </button>
           </div>
           <div class="scenario-tabs-overlay" id="scenario-tabs-overlay" aria-hidden="true"></div>
@@ -143,7 +127,6 @@
               <div>
                 <div class="pr-meta-row">
                   <span class="pr-badge" id="pr-number">PR #1</span>
-                  <span class="label-pill">refactor</span>
                   <code class="branch-pill" id="pr-branch">demo/divergence-camelize</code>
                 </div>
                 <h3 class="pr-title" id="pr-title">refactor: replace regex in camelize with split</h3>
@@ -158,8 +141,8 @@
 
             <div class="followup-banner hidden" id="followup-banner">
               <div>
-                <strong>Sticky comment in-place update</strong>
-                <p id="followup-desc">Push a follow-up commit refactoring <code>ordinalize</code> and watch comment <code>#7772193459</code> update in place with zero duplicates.</p>
+                <strong>Sticky comment update</strong>
+                <p id="followup-desc">Simulate a follow-up commit to see comment <code>#7772193459</code> update in place.</p>
               </div>
               <button class="btn btn-sm btn-primary" type="button" id="followup-toggle">Simulate follow-up push</button>
             </div>
@@ -183,7 +166,7 @@
                   <div class="bot-line">
                     <strong>github-actions</strong>
                     <span class="bot-pill">bot</span>
-                    <span class="mono-dim tabular" id="comment-meta">comment #7772196824 · sticky &lt;!-- seam:v1 --&gt;</span>
+                    <span class="mono-dim tabular" id="comment-meta">comment #7772196824</span>
                   </div>
                   <div class="check-line">
                     <span class="check-pill" id="check-pill">Seam Behavior Receipt: failure (1 divergence found)</span>
@@ -208,12 +191,12 @@
           <div class="pane">
             <div class="pane-header">
               <div>
-                <h3 class="pr-title">Validate &amp; preview any <code>seam/v1</code> JSON receipt</h3>
-                <p class="mono-dim">Runs client-side schema checks matching Workflow B before rendering.</p>
+                <h3 class="pr-title">Validate &amp; preview <code>receipt.json</code></h3>
+                <p class="mono-dim">Runs client-side <code>seam/v1</code> schema checks before rendering.</p>
               </div>
               <div class="custom-sample-btns">
                 <button class="btn btn-sm btn-outline" type="button" id="load-sample-json">Load PR #1</button>
-                <button class="btn btn-sm btn-outline" type="button" id="load-resource-json">Load Resource sample</button>
+                <button class="btn btn-sm btn-outline" type="button" id="load-resource-json">Load Resource</button>
               </div>
             </div>
             <textarea id="custom-json-input" class="json-editor" spellcheck="false" aria-label="Paste receipt.json content" placeholder="Paste receipt.json here..."></textarea>
@@ -230,223 +213,103 @@
               </div>
             </div>
             <div id="custom-receipt-rendered" class="receipt-body">
-              <p class="mono-dim">Paste a <code>receipt.json</code> payload or click &ldquo;Load PR #1 sample&rdquo; to preview the rendered comment and check run status.</p>
+              <p class="mono-dim">Paste a <code>receipt.json</code> payload or load a sample to preview the comment.</p>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="security" class="section section-alt">
+    <section id="how-it-works" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <div>
-            <p class="eyebrow">GitHub Action security model</p>
-            <h2>Untrusted PR code never runs with write tokens.</h2>
-          </div>
-          <p class="section-note">
-            Two-workflow isolation keeps fork PRs safe and prevents artifact tampering from hijacking comments or check runs.
-          </p>
+          <h2>How it works</h2>
+          <p class="section-note">Isolated execution, deterministic resource profiling, and one-command local replay.</p>
         </div>
 
-        <div class="pipeline-grid">
-          <article class="workflow-card">
-            <div class="wf-head">
-              <span class="wf-tag wf-readonly">Workflow A · pull_request</span>
-              <code class="wf-perm">contents: read</code>
-            </div>
-            <h3><code>action/seam-check.yml</code></h3>
-            <ol class="wf-steps">
-              <li><strong>Fast trigger gate (&lt;10 s):</strong> exits early unless PR has <code>refactor</code> label, <code>refactor:</code> / <code>chore(refactor)</code> title prefix, or <code>always = true</code> in <code>seam.toml</code>.</li>
-              <li><strong>Isolated workers:</strong> checks out base and head worktrees, spawns persistent worker subprocesses with deterministic <code>PYTHONHASHSEED</code>, audit hook, and parent-death watchdog.</li>
-              <li><strong>Fork-safe strategies:</strong> uses <code>st.from_type</code> + cached strategies when <code>FIREWORKS_API_KEY</code> is absent on forks; labels remaining unannotated functions <code>UNVERIFIABLE(no_strategy)</code>.</li>
-              <li><strong>Artifact upload:</strong> writes <code>receipt.json</code> and <code>meta.json</code> to <code>seam-receipt</code> artifact. Never writes comments or checks.</li>
-            </ol>
+        <div class="pillars-grid">
+          <article class="pillar-card">
+            <h3>Two-workflow CI</h3>
+            <p>Untrusted PR code runs read-only (<code>pull_request</code>) and uploads <code>receipt.json</code>. A separate <code>workflow_run</code> job validates the schema and posts the sticky PR comment.</p>
           </article>
-
-          <div class="trust-divider" aria-hidden="true">
-            <span class="trust-badge">Trust boundary<br><small>JSON artifact only</small></span>
-          </div>
-
-          <article class="workflow-card">
-            <div class="wf-head">
-              <span class="wf-tag wf-write">Workflow B · workflow_run</span>
-              <code class="wf-perm">pull-requests: write · checks: write</code>
-            </div>
-            <h3><code>action/seam-publish.yml</code></h3>
-            <ol class="wf-steps">
-              <li><strong>Zero PR code execution:</strong> never checks out PR head and never imports target modules.</li>
-              <li><strong>Hardened extraction:</strong> rejects symlinks, traversal paths, and zip bombs with bounded decompressed reads on allowlisted <code>receipt.json</code> and <code>meta.json</code> only.</li>
-              <li><strong>SHA cross-check &amp; strict schema:</strong> checks <code>pr.head.sha == workflow_run.head_sha</code> via GitHub API and runs <code>validate_receipt_json</code> before any write call.</li>
-              <li><strong>Sticky upsert + check run:</strong> updates the single <code>&lt;!-- seam:v1 --&gt;</code> comment in place and posts the <code>Seam Behavior Receipt</code> check run.</li>
-            </ol>
+          <article class="pillar-card">
+            <h3>OS-level worker sandbox</h3>
+            <p>Workers run inside Windows Job Objects (<code>ActiveProcessLimit=1</code>, memory cap) or Linux <code>seccomp-bpf</code> + <code>rlimit</code> + <code>PR_SET_NO_NEW_PRIVS</code>, with secret env stripping and <code>sys.addaudithook</code>.</p>
+          </article>
+          <article class="pillar-card">
+            <h3>Deterministic profiling &amp; replay</h3>
+            <p>Bytecode + C-call opcodes (<code>O(1)</code>..<code>O(n^3+)</code> with <code>R^2</code>) and <code>tracemalloc</code> memory stay byte-identical. <code>seam repro</code> auto-replays 13+ stdlib types including <code>Decimal</code>, <code>Fraction</code>, and <code>datetime</code>.</p>
           </article>
         </div>
 
-        <div class="sandbox-strip" role="group" aria-label="OS-level worker sandbox layers">
-          <div class="sandbox-head">
-            <span class="sandbox-badge">OS-level worker sandbox</span>
-            <p>Each differential worker process is confined beyond the Python audit hook, with <code>worker_sandbox = true</code> by default.</p>
+        <div class="stat-bar" aria-label="Measured checks">
+          <div class="stat-cell">
+            <span class="stat-val tabular">1,595</span>
+            <span class="stat-label">Tests (Linux &amp; Windows CI)</span>
           </div>
-          <div class="sandbox-grid">
-            <div class="sandbox-item">
-              <h4>Windows Job Object</h4>
-              <p><code>ActiveProcessLimit=1</code>, <code>ProcessMemoryLimit</code> from <code>worker_mem_limit_mb</code>, and <code>KillOnJobClose</code> hard-kill on parent exit.</p>
-            </div>
-            <div class="sandbox-item">
-              <h4>Linux <code>seccomp-bpf</code> + <code>rlimit</code></h4>
-              <p>Syscall filter plus <code>RLIMIT_FSIZE=0</code>, <code>RLIMIT_CORE=0</code>, <code>RLIMIT_AS</code>, <code>RLIMIT_NOFILE</code>, and <code>PR_SET_NO_NEW_PRIVS</code>.</p>
-            </div>
-            <div class="sandbox-item">
-              <h4>Environment + audit hook</h4>
-              <p>Secret environment stripping (<code>*_API_KEY</code>, <code>*_TOKEN</code>, <code>*_SECRET*</code>, <code>*_PASSWORD*</code>, <code>*_CREDENTIAL*</code>, <code>*_PRIVATE_KEY*</code>), isolated temp dirs, and <code>sys.addaudithook</code>.</p>
-            </div>
+          <div class="stat-cell">
+            <span class="stat-val tabular">120 / 120</span>
+            <span class="stat-label">Fixtures match</span>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="taxonomy" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Honest boundaries</p>
-            <h2>All 11 <code>UNVERIFIABLE</code> reason codes</h2>
+          <div class="stat-cell">
+            <span class="stat-val tabular">165 / 165</span>
+            <span class="stat-label">Mutants caught</span>
           </div>
-          <div class="filter-bar" role="group" aria-label="Filter reason codes">
-            <button class="filter-btn active" type="button" data-filter="all">All (11)</button>
-            <button class="filter-btn" type="button" data-filter="purity">Purity (4)</button>
-            <button class="filter-btn" type="button" data-filter="execution">Execution (3)</button>
-            <button class="filter-btn" type="button" data-filter="strategy">Strategy &amp; scope (3)</button>
-            <button class="filter-btn" type="button" data-filter="budget">Budget (1)</button>
+          <div class="stat-cell">
+            <span class="stat-val tabular">0</span>
+            <span class="stat-label">Banned words &amp; orphans</span>
           </div>
-        </div>
-        <div class="taxonomy-grid" id="taxonomy-grid"></div>
-      </div>
-    </section>
-
-    <section id="proof" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Measured engineering proof bar</p>
-            <h2>Real checks on <code>Versa03/seam</code></h2>
-          </div>
-          <p class="section-note">
-            Every number below is directly measured on the repository test suite, fixture harness, mutant sweep, and live GitHub Actions runs.
-          </p>
         </div>
 
-        <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="metric-val tabular">1,595</div>
-            <div class="metric-label">Tests passing</div>
-            <p>Green on both Linux (<code>ubuntu-latest</code>) and Windows (<code>windows-latest</code>) CI with Python 3.11.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">120 / 120</div>
-            <div class="metric-label">Fixtures match</div>
-            <p>111 behavioral pairs plus 6 resource profiling pairs and 3 rich-type replay pairs (memory bloat, quadratic scaling, and clean zero-false-positive baselines).</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">O(n) -&gt; O(n^2)</div>
-            <div class="metric-label">Deterministic opcodes &amp; complexity fit</div>
-            <p>Bytecode plus C-call opcode counts with 5-6 point empirical scaling, empirical class fit (<code>O(1)</code>..<code>O(n^3+)</code> with <code>R^2</code>), deterministic <code>tracemalloc</code> peak memory, and CPU fallback for C-builtin loops.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">13+</div>
-            <div class="metric-label">Stdlib types auto-replayed</div>
-            <p><code>seam repro</code> and <code>pytest</code> snippets replay <code>Decimal</code>, <code>Fraction</code>, <code>date</code>/<code>time</code>/<code>datetime</code>/<code>timedelta</code>, <code>bytearray</code>, <code>range</code>, <code>slice</code>, <code>UUID</code>, <code>ipaddress.*</code>, <code>re.Pattern</code>, and pure paths.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">2 OS layers</div>
-            <div class="metric-label">Worker process sandbox</div>
-            <p>Windows Job Objects (<code>ActiveProcessLimit=1</code>, <code>ProcessMemoryLimit</code>, <code>KillOnJobClose</code>) and Linux <code>seccomp-bpf</code> + <code>rlimit</code> + <code>PR_SET_NO_NEW_PRIVS</code>, plus secret env stripping and <code>sys.addaudithook</code>.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">165 / 165</div>
-            <div class="metric-label">Distinguishable mutants caught</div>
-            <p>All 165 oracle-distinguishable mutants out of 178 reported <code>DIVERGENCE</code> at the 500-example default budget.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">30 / 30</div>
-            <div class="metric-label">Strategy synthesis valid</div>
-            <p>100% valid strategies on 30 unannotated functions via Fireworks router, <code>4.50 s</code> p50 latency.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">43-58 s</div>
-            <div class="metric-label">Live PR receipt turnaround</div>
-            <p>Two-workflow GitHub Action posts sticky receipts under 1 minute and updates in place on follow-up pushes.</p>
-          </div>
-          <div class="metric-card">
-            <div class="metric-val tabular">0 / 0</div>
-            <div class="metric-label">Banned words &amp; orphan workers</div>
-            <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed opcodes, receipts, and <code>peak_mem_bytes</code> are byte-identical.</p>
-          </div>
-        </div>
+        <details class="taxonomy-drawer">
+          <summary>All 11 <code>UNVERIFIABLE</code> reason codes</summary>
+          <div class="taxonomy-list" id="taxonomy-grid"></div>
+        </details>
       </div>
     </section>
 
     <section id="quickstart" class="section">
       <div class="container">
         <div class="section-head">
-          <div>
-            <p class="eyebrow">Get started in 60 seconds</p>
-            <h2>Run locally or add the two workflows</h2>
-          </div>
+          <h2>Quickstart</h2>
         </div>
 
         <div class="quickstart-grid">
           <div class="code-frame">
             <div class="code-frame-head">
-              <span>Local CLI</span>
+              <span>CLI</span>
               <button class="copy-btn" type="button" data-copy-target="qs-cli">
                 <span class="copy-state copy-idle">Copy</span>
                 <span class="copy-state copy-done" aria-hidden="true">Copied</span>
               </button>
             </div>
             <pre class="code-block"><code id="qs-cli">pip install "git+https://github.com/Versa03/seam.git"
-
-# Compare changed functions between two git refs
 seam check --base HEAD~1 --head HEAD --seed 1729
-
-# Reproduce a recorded divergence locally
 seam repro --receipt receipt.json --fn path/to/mod.py::func</code></pre>
           </div>
 
           <div class="code-frame">
             <div class="code-frame-head">
-              <span>seam.toml</span>
+              <span>seam.toml (optional)</span>
               <button class="copy-btn" type="button" data-copy-target="qs-toml">
                 <span class="copy-state copy-idle">Copy</span>
                 <span class="copy-state copy-done" aria-hidden="true">Copied</span>
               </button>
             </div>
             <pre class="code-block"><code id="qs-toml">max_examples = 500
-time_budget_s = 20.0
-timeout_s = 2.0
 fail_on_divergence = true
 profile_resources = true
-opcode_regression_ratio = 5.0
-min_opcodes = 500
-fail_on_resource_regression = false
 worker_sandbox = true
-worker_mem_limit_mb = 1024
-pure = ["pkg/mod.py::known_pure_fn"]
-exclude = ["tests/*"]
-
-[strategies."pkg/mod.py::custom_fn"]
-x = "st.integers(min_value=0, max_value=100)"</code></pre>
+exclude = ["tests/*"]</code></pre>
           </div>
         </div>
 
         <div class="live-links-strip">
-          <span class="mono-dim">Live links:</span>
           <a href="https://github.com/Versa03/seam" target="_blank" rel="noopener noreferrer">Repository</a>
-          <a href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">PR #1 (DIVERGENCE)</a>
-          <a href="https://github.com/Versa03/seam/pull/2" target="_blank" rel="noopener noreferrer">PR #2 (NO DIVERGENCE FOUND)</a>
-          <a href="https://github.com/Versa03/seam/pull/3" target="_blank" rel="noopener noreferrer">PR #3 (UNVERIFIABLE)</a>
-          <a href="https://github.com/Versa03/seam/tree/main/action" target="_blank" rel="noopener noreferrer">Action templates</a>
+          <a href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">PR #1</a>
+          <a href="https://github.com/Versa03/seam/pull/2" target="_blank" rel="noopener noreferrer">PR #2</a>
+          <a href="https://github.com/Versa03/seam/pull/3" target="_blank" rel="noopener noreferrer">PR #3</a>
+          <a href="https://github.com/Versa03/seam/tree/main/action" target="_blank" rel="noopener noreferrer">GitHub Action</a>
         </div>
       </div>
     </section>
@@ -456,13 +319,11 @@ x = "st.integers(min_value=0, max_value=100)"</code></pre>
     <div class="container footer-inner">
       <p class="disclaimer">NO DIVERGENCE FOUND means these inputs found no difference. It is not proof of equivalence.</p>
       <p class="footer-meta">
-        Seam (<code>seam-diff</code>) · MIT License ·
-        <a href="https://github.com/Versa03/seam" target="_blank" rel="noopener noreferrer">github.com/Versa03/seam</a>
+        Seam · MIT · <a href="https://github.com/Versa03/seam" target="_blank" rel="noopener noreferrer">github.com/Versa03/seam</a>
       </p>
     </div>
   </footer>
 
-  <div class="tooltip" id="floating-tooltip" role="tooltip" hidden></div>
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="app.js"></script>
