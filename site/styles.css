@@ -420,10 +420,6 @@ h3 {
   color: var(--text-dim);
 }
 
-.verdict-div { border-left: 2.5px solid var(--red); }
-.verdict-clean { border-left: 2.5px solid var(--green); }
-.verdict-unv { border-left: 2.5px solid var(--slate); }
-
 .dot {
   width: 8px;
   height: 8px;
