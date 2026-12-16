@@ -1,0 +1,253 @@
+name: Seam Publish
+
+on:
+  workflow_run:
+    workflows: ["Seam Check"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  seam-publish:
+    name: Seam Publish
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout default branch config
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: seam.toml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download receipt artifact
+        id: download
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          artifact_id="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "seam-receipt" and .expired == false) | .id' | head -n 1)"
+          if [ -z "$artifact_id" ]; then
+            echo "No seam-receipt artifact for run $RUN_ID; nothing to publish."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "artifact_id=$artifact_id" >> "$GITHUB_OUTPUT"
+          mkdir -p .seam-artifact
+          gh api "repos/$REPO/actions/artifacts/$artifact_id/zip" > .seam-artifact.zip
+          python3 - <<'PY'
+          import os
+          import stat
+          import zipfile
+          from pathlib import Path
+
+          archive = ".seam-artifact.zip"
+          destination = Path(".seam-artifact")
+          limits = {"receipt.json": 2_000_000, "meta.json": 65_536}
+
+          with zipfile.ZipFile(archive) as zf:
+              infos = zf.infolist()
+              if len(infos) > 50:
+                  raise SystemExit("artifact has too many files")
+              if sum(max(info.file_size, 0) for info in infos) > 10_000_000:
+                  raise SystemExit("artifact is too large")
+              extracted = {}
+              for info in infos:
+                  name = info.filename
+                  if not name or "\\" in name or "/" in name or name in (".", ".."):
+                      raise SystemExit(f"unsafe artifact member: {name}")
+                  mode = info.external_attr >> 16
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"symlink artifact member: {name}")
+                  if info.is_dir():
+                      raise SystemExit(f"directory artifact member: {name}")
+                  if mode and not stat.S_ISREG(mode):
+                      raise SystemExit(f"non-regular artifact member: {name}")
+                  if name not in limits:
+                      continue
+                  if name in extracted:
+                      raise SystemExit(f"duplicate artifact member: {name}")
+                  with zf.open(info, "r") as handle:
+                      data = handle.read(limits[name] + 1)
+                  if len(data) > limits[name]:
+                      raise SystemExit(f"artifact member exceeds size limit: {name}")
+                  extracted[name] = data
+          if "receipt.json" not in extracted:
+              raise SystemExit("artifact is missing receipt.json")
+          if "meta.json" not in extracted:
+              raise SystemExit("artifact is missing meta.json")
+          destination.mkdir(parents=True, exist_ok=True)
+          for name, data in extracted.items():
+              (destination / name).write_bytes(data)
+          PY
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve pull request and check head SHA
+        id: resolve
+        if: steps.download.outputs.found == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          GITHUB_API_URL: ${{ github.api_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GITHUB_TOKEN"]
+          api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+          event_sha = os.environ["EVENT_HEAD_SHA"].strip()
+          event_pr = os.environ.get("EVENT_PR_NUMBER", "").strip()
+
+          try:
+              with open(".seam-artifact/meta.json", encoding="utf-8") as fh:
+                  meta = json.load(fh)
+          except (OSError, ValueError) as exc:
+              raise SystemExit(f"cannot read meta.json: {type(exc).__name__}")
+          if not isinstance(meta, dict):
+              raise SystemExit("meta.json is not an object")
+          if meta.get("repo") not in (None, "", repo):
+              raise SystemExit("meta.json repo does not match this repository")
+          meta_sha = str(meta.get("head_sha", "")).strip()
+          if meta_sha.lower() != event_sha.lower():
+              raise SystemExit("meta.json head_sha does not match the workflow run head")
+          if event_pr:
+              try:
+                  pr_number = int(event_pr)
+              except ValueError:
+                  raise SystemExit("workflow_run pull request number is not an integer")
+              if pr_number <= 0:
+                  raise SystemExit("workflow_run pull request number must be positive")
+          else:
+              raw_pr = meta.get("pr_number")
+              if isinstance(raw_pr, bool) or not isinstance(raw_pr, int) or raw_pr <= 0:
+                  raise SystemExit("meta.json pr_number is missing or invalid")
+              pr_number = raw_pr
+
+          url = f"{api_url}/repos/{repo}/pulls/{pr_number}"
+          request = urllib.request.Request(
+              url,
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "seam-publish-workflow",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  pull = json.load(response)
+          except (urllib.error.URLError, ValueError) as exc:
+              raise SystemExit(f"pull request lookup failed: {type(exc).__name__}")
+          head = pull.get("head") if isinstance(pull, dict) else None
+          head_sha = str(head.get("sha", "")) if isinstance(head, dict) else ""
+          if head_sha.lower() != event_sha.lower():
+              raise SystemExit("pull request head SHA does not match the workflow run head SHA; refusing to publish")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"pr_number={pr_number}\n")
+              fh.write(f"head_sha={head_sha}\n")
+          PY
+
+      - name: Read default branch configuration
+        id: config
+        if: steps.download.outputs.found == 'true'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+
+          fail_on_divergence = False
+          try:
+              with open("seam.toml", "rb") as fh:
+                  data = tomllib.load(fh)
+              fail_on_divergence = isinstance(data, dict) and data.get("fail_on_divergence") is True
+          except (OSError, ValueError):
+              fail_on_divergence = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"fail_on_divergence={'true' if fail_on_divergence else 'false'}\n")
+          PY
+
+      - name: Set up Python 3.11
+        if: steps.download.outputs.found == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        if: steps.download.outputs.found == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install seam-diff
+        if: steps.download.outputs.found == 'true'
+        shell: bash
+        env:
+          SEAM_INSTALL_SPEC: ${{ vars.SEAM_INSTALL_SPEC }}
+          SEAM_WHEEL_RELEASE: ${{ vars.SEAM_WHEEL_RELEASE }}
+          SEAM_WHEEL_REPO: ${{ vars.SEAM_WHEEL_REPO }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv venv .seam-venv --python 3.11
+          if [ -n "${SEAM_WHEEL_RELEASE:-}" ]; then
+            mkdir -p .seam-dist
+            wheel_repo="${SEAM_WHEEL_REPO:-$GITHUB_REPOSITORY}"
+            gh release download --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist -- "$SEAM_WHEEL_RELEASE"
+            uv pip install --python .seam-venv/bin/python .seam-dist/*.whl
+          else
+            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/seam.git}"
+            uv pip install --python .seam-venv/bin/python -- "$seam_spec"
+          fi
+
+      - name: Publish receipt
+        if: steps.download.outputs.found == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          FAIL_ON_DIVERGENCE: ${{ steps.config.outputs.fail_on_divergence }}
+          ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/artifacts/${{ steps.download.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          args=(publish --receipt .seam-artifact/receipt.json --repo "$REPO" --pr "$PR_NUMBER" --artifact-url "$ARTIFACT_URL")
+          help_text="$(.seam-venv/bin/seam publish --help 2>/dev/null || true)"
+          head_flag="$(HELP_TEXT="$help_text" python3 - <<'PY'
+          import os
+          import re
+
+          help_text = os.environ.get("HELP_TEXT", "")
+          if re.search(r"(^|[\s,])--expected-head-sha([\s,=]|$)", help_text):
+              print("--expected-head-sha")
+          elif re.search(r"(^|[\s,])--head-sha([\s,=]|$)", help_text):
+              print("--head-sha")
+          else:
+              print("--head-sha")
+          PY
+          )"
+          args+=("$head_flag" "$HEAD_SHA")
+          if [ "$FAIL_ON_DIVERGENCE" = "true" ]; then
+            args+=(--fail-on-divergence)
+          fi
+          .seam-venv/bin/seam "${args[@]}"

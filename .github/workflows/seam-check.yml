@@ -1,0 +1,230 @@
+name: Seam Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seam-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  seam-check:
+    name: Seam Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Fast trigger gate (title and labels)
+        id: gate
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          title = os.environ.get("PR_TITLE", "").lstrip().lower()
+          try:
+              labels = json.loads(os.environ.get("PR_LABELS", "[]"))
+          except ValueError:
+              labels = []
+          if not isinstance(labels, list):
+              labels = []
+          has_label = any(isinstance(item, str) and item.strip().lower() == "refactor" for item in labels)
+          has_prefix = title.startswith("refactor:") or title.startswith("chore(refactor)")
+          matched = has_label or has_prefix
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"should_run={'true' if matched else 'false'}\n")
+              fh.write(f"needs_config={'false' if matched else 'true'}\n")
+          PY
+
+      - name: Read seam.toml from base commit
+        if: steps.gate.outputs.needs_config == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .seam-gate
+          sparse-checkout: seam.toml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fast trigger gate (seam.toml always)
+        id: config
+        if: steps.gate.outputs.needs_config == 'true'
+        shell: bash
+        env:
+          SEAM_TOML: .seam-gate/seam.toml
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+
+          always = False
+          path = os.environ.get("SEAM_TOML", "seam.toml")
+          try:
+              with open(path, "rb") as fh:
+                  data = tomllib.load(fh)
+              always = isinstance(data, dict) and data.get("always") is True
+          except (OSError, ValueError):
+              always = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"should_run={'true' if always else 'false'}\n")
+          PY
+
+      - name: Skip notice
+        if: steps.gate.outputs.should_run != 'true' && steps.config.outputs.should_run != 'true'
+        shell: bash
+        run: echo "Seam Check skipped because the pull request is not a refactor and seam.toml does not set always = true."
+
+      - name: Checkout pull request
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ensure base and head commits are available
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf .seam-gate
+          git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
+          git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$HEAD_SHA"
+          git cat-file -e "$BASE_SHA^{commit}"
+          git cat-file -e "$HEAD_SHA^{commit}"
+
+      - name: Set up Python 3.11
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install seam-diff
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        shell: bash
+        env:
+          SEAM_INSTALL_SPEC: ${{ vars.SEAM_INSTALL_SPEC }}
+          SEAM_WHEEL_RELEASE: ${{ vars.SEAM_WHEEL_RELEASE }}
+          SEAM_WHEEL_REPO: ${{ vars.SEAM_WHEEL_REPO }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv venv .seam-venv --python 3.11
+          if [ -n "${SEAM_WHEEL_RELEASE:-}" ]; then
+            mkdir -p .seam-dist
+            wheel_repo="${SEAM_WHEEL_REPO:-$GITHUB_REPOSITORY}"
+            gh release download --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist -- "$SEAM_WHEEL_RELEASE"
+            uv pip install --python .seam-venv/bin/python .seam-dist/*.whl
+          else
+            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/seam.git}"
+            uv pip install --python .seam-venv/bin/python -- "$seam_spec"
+          fi
+
+      - name: Install target repository dependencies
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          install_spec="$(python3 - <<'PY'
+          import tomllib
+
+          try:
+              with open("seam.toml", "rb") as fh:
+                  data = tomllib.load(fh)
+          except (OSError, ValueError):
+              data = {}
+          value = data.get("install") if isinstance(data, dict) else None
+          print(value if isinstance(value, str) else "")
+          PY
+          )"
+          if [ -n "$install_spec" ]; then
+            set -f
+            # shellcheck disable=SC2086
+            uv pip install --python .seam-venv/bin/python -- $install_spec
+            set +f
+          elif [ -f pyproject.toml ] || [ -f setup.py ]; then
+            uv pip install --python .seam-venv/bin/python -e .
+          fi
+
+      - name: Restore strategy cache
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .seam-cache/strategies
+          key: seam-strategies-${{ runner.os }}-${{ github.event.pull_request.base.sha }}-${{ hashFiles('seam.toml') }}
+          restore-keys: |
+            seam-strategies-${{ runner.os }}-${{ github.event.pull_request.base.sha }}-
+            seam-strategies-${{ runner.os }}-
+
+      - name: Run seam check
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+        run: |
+          set +e
+          .seam-venv/bin/seam check --base "$BASE_SHA" --head "$HEAD_SHA" --out .seam-out
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ] || [ "$code" -eq 1 ]; then
+            if [ ! -f .seam-out/receipt.json ]; then
+              echo "seam check exited $code but .seam-out/receipt.json is missing" >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          echo "seam check failed with exit code $code" >&2
+          exit 1
+
+      - name: Write artifact metadata
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          meta = {
+              "pr_number": int(os.environ["PR_NUMBER"]),
+              "base_sha": os.environ["BASE_SHA"],
+              "head_sha": os.environ["HEAD_SHA"],
+              "repo": os.environ["REPO"],
+          }
+          with open(".seam-out/meta.json", "w", encoding="utf-8") as fh:
+              json.dump(meta, fh, indent=2, sort_keys=True)
+              fh.write("\n")
+          PY
+
+      - name: Upload receipt artifact
+        if: steps.gate.outputs.should_run == 'true' || steps.config.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: seam-receipt
+          path: .seam-out/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error

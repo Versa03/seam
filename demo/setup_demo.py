@@ -1,7 +1,7 @@
-"""Build the Seam demo repository from pinned inflection source.
+"""Create or reset the three live Seam demo pull requests on a single repository.
 
-The demo stores only the pinned commit URL and targeted transform functions. It
-does not vendor third-party source code into this repository.
+The demo targets synthetic functions in ``demo/sample_pkg/textkit.py`` so no
+third-party code is vendored into the repository.
 """
 from __future__ import annotations
 
@@ -15,38 +15,27 @@ import sys
 import tempfile
 from pathlib import Path
 
-UPSTREAM_URL = "https://github.com/jpvanhal/inflection.git"
-UPSTREAM_COMMIT = "1d1699df2a988bc3038326d1663ee2510df33a69"
-
-DEMO_SEAM_TOML = """# Demo configuration: a divergence fails the publish check run.
-fail_on_divergence = true
-"""
+TARGET_RELPATH = "demo/sample_pkg/textkit.py"
 
 DIVERGENCE_BRANCH = "demo/divergence-camelize"
 CLEAN_BRANCH = "demo/clean-ordinal"
-IMPURE_BRANCH = "demo/impure-irregular"
+IMPURE_BRANCH = "demo/impure-register-rule"
 
 _OLD_CAMELIZE_BLOCK = '''    if uppercase_first_letter:
-        return re.sub(r"(?:^|_)(.)", lambda m: m.group(1).upper(), string)
-    else:
-        return string[:1].lower() + camelize(string)[1:]
+        return re.sub(r"(?:^|_)(.)", lambda match: match.group(1).upper(), text)
+    return text[:1].lower() + camelize(text)[1:]
 '''
 
-_NEW_CAMELIZE_BLOCK = '''    camel = "".join(part[:1].upper() + part[1:] for part in string.split("_"))
+_NEW_CAMELIZE_BLOCK = '''    camel = "".join(part[:1].upper() + part[1:] for part in text.split("_"))
     if uppercase_first_letter:
         return camel
     return camel[:1].lower() + camel[1:]
 '''
 
-_OLD_ORDINAL_BLOCK = '''    number = abs(int(number))
-    if number % 100 in (11, 12, 13):
+_OLD_ORDINAL_BLOCK = '''    value = abs(int(number))
+    if value % 100 in (11, 12, 13):
         return "th"
-    else:
-        return {
-            1: "st",
-            2: "nd",
-            3: "rd",
-        }.get(number % 10, "th")
+    return {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")
 '''
 
 _NEW_ORDINAL_BLOCK = '''    n = abs(int(number))
@@ -63,10 +52,10 @@ _OLD_ORDINALIZE_LINE = '''    return "{}{}".format(number, ordinal(number))
 _NEW_ORDINALIZE_LINE = '''    return f"{number}{ordinal(number)}"
 '''
 
-_IRREGULAR_DEF = "def _irregular(singular: str, plural: str) -> None:\n"
-_IRREGULAR_LOG_LINE = (
+_REGISTER_DEF = "def register_rule(singular: str, plural: str) -> None:\n"
+_REGISTER_LOG_LINE = (
     '    logging.getLogger(__name__).debug(\n'
-    '        "registering irregular %s -> %s", singular, plural\n'
+    '        "registering rule %s -> %s", singular, plural\n'
     '    )\n'
 )
 
@@ -79,40 +68,25 @@ def _replace_once(src: str, old: str, new: str, label: str) -> str:
 
 def transform_divergence_camelize(src: str) -> str:
     """Refactor camelize to split on underscores instead of using a regex."""
-    return _replace_once(
-        src,
-        _OLD_CAMELIZE_BLOCK,
-        _NEW_CAMELIZE_BLOCK,
-        "camelize body",
-    )
+    return _replace_once(src, _OLD_CAMELIZE_BLOCK, _NEW_CAMELIZE_BLOCK, "camelize body")
 
 
 def transform_clean_ordinal(src: str) -> str:
     """Refactor ordinal suffix lookup without changing behavior."""
-    return _replace_once(
-        src,
-        _OLD_ORDINAL_BLOCK,
-        _NEW_ORDINAL_BLOCK,
-        "ordinal body",
-    )
+    return _replace_once(src, _OLD_ORDINAL_BLOCK, _NEW_ORDINAL_BLOCK, "ordinal body")
 
 
 def transform_clean_ordinal_followup(src: str) -> str:
     """Refactor ordinalize to use an f-string without changing behavior."""
-    return _replace_once(
-        src,
-        _OLD_ORDINALIZE_LINE,
-        _NEW_ORDINALIZE_LINE,
-        "ordinalize return",
-    )
+    return _replace_once(src, _OLD_ORDINALIZE_LINE, _NEW_ORDINALIZE_LINE, "ordinalize return")
 
 
-def transform_impure_irregular(src: str) -> str:
-    """Add a logging call to _irregular and an import logging line."""
-    if _IRREGULAR_DEF not in src:
-        raise ValueError("target pattern not found: _irregular definition")
+def transform_impure_register_rule(src: str) -> str:
+    """Add a logging debug call to register_rule and an import logging line."""
+    if _REGISTER_DEF not in src:
+        raise ValueError("target pattern not found: register_rule definition")
     if "logging.getLogger(__name__).debug" in src:
-        raise ValueError("target pattern already transformed: _irregular logging")
+        raise ValueError("target pattern already transformed: register_rule logging")
     lines = src.splitlines(keepends=True)
     if not any(line.strip() == "import logging" for line in lines):
         inserted = False
@@ -125,160 +99,75 @@ def transform_impure_irregular(src: str) -> str:
             lines.insert(0, "import logging\n")
         src = "".join(lines)
     lines = src.splitlines(keepends=True)
-    def_index = next(
-        i for i, line in enumerate(lines) if line == _IRREGULAR_DEF
-    )
+    def_index = next(i for i, line in enumerate(lines) if line == _REGISTER_DEF)
     insert_at = def_index + 1
     if insert_at < len(lines):
         stripped = lines[insert_at].lstrip()
         if stripped.startswith('"""') or stripped.startswith("'''"):
             quote = stripped[:3]
-            if stripped.count(quote) >= 2 and len(stripped.strip()) > 3:
+            if stripped.count(quote) >= 2 and len(stripped.rstrip()) >= 6:
                 insert_at += 1
             else:
-                cursor = insert_at + 1
-                while cursor < len(lines) and quote not in lines[cursor]:
-                    cursor += 1
-                if cursor >= len(lines):
-                    raise ValueError("target pattern not found: _irregular docstring end")
-                insert_at = cursor + 1
-    lines.insert(insert_at, _IRREGULAR_LOG_LINE)
+                insert_at += 1
+                while insert_at < len(lines):
+                    if quote in lines[insert_at]:
+                        insert_at += 1
+                        break
+                    insert_at += 1
+    lines.insert(insert_at, _REGISTER_LOG_LINE)
     return "".join(lines)
 
 
-def _run(cmd: list[str], *, check: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env.setdefault("GIT_TERMINAL_PROMPT", "0")
-    env.setdefault("GH_PROMPT_DISABLED", "1")
-    result = subprocess.run(
-        cmd,
+def _subprocess_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GH_PROMPT_DISABLED"] = "1"
+    return env
+
+
+def _run(
+    args: list[str],
+    *,
+    cwd: Path | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        args,
         cwd=str(cwd) if cwd is not None else None,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=env,
+        env=_subprocess_env(),
+        check=check,
     )
-    if check and result.returncode != 0:
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = _run(["git", "-C", str(repo), *args], check=False)
+    if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
-        raise RuntimeError(f"command failed ({cmd[0]}): {detail}")
-    return result
-
-
-def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return _run(["git", "-C", str(repo), *args], check=check)
+        raise RuntimeError(f"git {' '.join(args)} failed: {detail}")
+    return result.stdout.strip()
 
 
 def _commit(repo: Path, message: str) -> str:
     _git(
         repo,
         "-c", "user.name=Seam Demo",
-        "-c", "user.email=demo@example.invalid",
-        "commit", "--quiet", "-m", message,
+        "-c", "user.email=seam-demo@example.invalid",
+        "commit", "-q", "-m", message,
     )
-    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+    return _git(repo, "rev-parse", "HEAD")
 
 
-def _default_action_dir() -> Path:
-    return Path(__file__).resolve().parent.parent / "action"
-
-
-def build_local_repo(
-    dest: Path,
-    *,
-    source_repo: Path | None = None,
-    action_dir: Path | None = None,
-    followup: bool = False,
-) -> dict[str, str]:
-    dest = Path(dest)
-    if dest.exists() and any(dest.iterdir()):
-        raise RuntimeError(f"destination exists and is not empty: {dest}")
-    if not dest.exists():
-        dest.mkdir(parents=True)
-
-    if source_repo is not None:
-        source_repo = Path(source_repo)
-        if not source_repo.is_dir():
-            raise FileNotFoundError(f"source repository not found: {source_repo}")
-        ignore = shutil.ignore_patterns(
-            ".git",
-            "__pycache__",
-            "*.pyc",
-            ".pytest_cache",
-            ".seam-cache",
-            ".seam-out",
-            "*.egg-info",
-        )
-        shutil.copytree(source_repo, dest, dirs_exist_ok=True, ignore=ignore)
-        _git(dest, "init", "--quiet", "-b", "main")
-        _git(dest, "add", "-A")
-        _commit(dest, "chore: import pinned inflection source")
-    else:
-        _run(["git", "clone", "--quiet", "--", UPSTREAM_URL, str(dest)])
-        _git(dest, "checkout", "--quiet", "-B", "main", UPSTREAM_COMMIT)
-
-    actions = Path(action_dir) if action_dir is not None else _default_action_dir()
-    check_yml = actions / "seam-check.yml"
-    publish_yml = actions / "seam-publish.yml"
-    if not check_yml.is_file() or not publish_yml.is_file():
-        raise FileNotFoundError(f"action templates not found in {actions}")
-
-    (dest / "seam.toml").write_text(DEMO_SEAM_TOML, encoding="utf-8", newline="\n")
-    workflows = dest / ".github" / "workflows"
-    workflows.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(check_yml, workflows / "seam-check.yml")
-    shutil.copyfile(publish_yml, workflows / "seam-publish.yml")
-    _git(
-        dest,
-        "add",
-        "seam.toml",
-        ".github/workflows/seam-check.yml",
-        ".github/workflows/seam-publish.yml",
-    )
-    _commit(dest, "chore: add Seam config and workflows")
-
-    target = dest / "inflection" / "__init__.py"
-    if not target.is_file():
-        raise FileNotFoundError(f"target source file not found: {target}")
-
-    def apply_transform(transform, message: str) -> str:
-        text = target.read_text(encoding="utf-8")
-        target.write_text(transform(text), encoding="utf-8", newline="\n")
-        _git(dest, "add", "inflection/__init__.py")
-        return _commit(dest, message)
-
-    branches: dict[str, str] = {}
-
-    _git(dest, "checkout", "--quiet", "-B", DIVERGENCE_BRANCH, "main")
-    branches[DIVERGENCE_BRANCH] = apply_transform(
-        transform_divergence_camelize,
-        "refactor: replace regex in camelize with split",
-    )
-
-    _git(dest, "checkout", "--quiet", "-B", CLEAN_BRANCH, "main")
-    branches[CLEAN_BRANCH] = apply_transform(
-        transform_clean_ordinal,
-        "refactor: clarify ordinal suffix lookup",
-    )
-    if followup:
-        branches[CLEAN_BRANCH] = apply_transform(
-            transform_clean_ordinal_followup,
-            "refactor: use f-string in ordinalize",
-        )
-
-    _git(dest, "checkout", "--quiet", "-B", IMPURE_BRANCH, "main")
-    branches[IMPURE_BRANCH] = apply_transform(
-        transform_impure_irregular,
-        "refactor: log irregular inflection registrations",
-    )
-
-    _git(dest, "checkout", "--quiet", "main")
-    return branches
+def _default_repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
 
 
 def _pr_specs(followup: bool) -> list[tuple[str, str, str]]:
     clean_body = (
-        "Refactors `ordinal` in `inflection/__init__.py`.\n\n"
+        f"Refactors `ordinal` in `{TARGET_RELPATH}`.\n\n"
         "Expected Seam verdict: `NO DIVERGENCE FOUND`."
     )
     if followup:
@@ -291,11 +180,10 @@ def _pr_specs(followup: bool) -> list[tuple[str, str, str]]:
             DIVERGENCE_BRANCH,
             "refactor: replace regex in camelize with split",
             (
-                "Refactors `camelize` in `inflection/__init__.py` to split on "
+                f"Refactors `camelize` in `{TARGET_RELPATH}` to split on "
                 "underscores instead of using a regular expression.\n\n"
-                "Expected Seam verdict: `DIVERGENCE`. All 517 upstream tests "
-                "pass, while Seam catches a shrunk counterexample on trailing "
-                "or repeated underscores."
+                "Expected Seam verdict: `DIVERGENCE`. All unit tests pass, "
+                "while Seam catches a shrunk counterexample on `'_'`."
             ),
         ),
         (
@@ -305,14 +193,91 @@ def _pr_specs(followup: bool) -> list[tuple[str, str, str]]:
         ),
         (
             IMPURE_BRANCH,
-            "refactor: log irregular inflection registrations",
+            "refactor: log irregular rule registrations",
             (
-                "Adds a `logging` debug call to `_irregular` in "
-                "`inflection/__init__.py`.\n\n"
+                f"Adds a `logging` debug call to `register_rule` in `{TARGET_RELPATH}`.\n\n"
                 "Expected Seam verdict: `UNVERIFIABLE` (`io_static`)."
             ),
         ),
     ]
+
+
+def build_local_repo(
+    dest: Path,
+    *,
+    source_repo: Path | None = None,
+    followup: bool = False,
+) -> dict[str, str]:
+    """Create a local git repo from source_repo with the three demo branches off main."""
+    src = Path(source_repo).resolve() if source_repo is not None else _default_repo_root()
+    target_src = src / TARGET_RELPATH
+    if not target_src.is_file():
+        raise FileNotFoundError(f"target source file not found: {target_src}")
+
+    dest = Path(dest).resolve()
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+
+    _git(dest, "init", "-q", "-b", "main")
+    for rel in ("demo/__init__.py", "demo/sample_pkg/__init__.py", TARGET_RELPATH):
+        origin = src / rel
+        if origin.is_file():
+            out = dest / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origin, out)
+    seam_toml = src / "seam.toml"
+    if seam_toml.is_file():
+        shutil.copyfile(seam_toml, dest / "seam.toml")
+    _git(dest, "add", "-A")
+    _commit(dest, "chore: seed synthetic demo package")
+
+    return _create_demo_branches(dest, base_ref="main", followup=followup)
+
+
+def _create_demo_branches(
+    repo: Path,
+    *,
+    base_ref: str,
+    followup: bool,
+) -> dict[str, str]:
+    target = repo / TARGET_RELPATH
+    if not target.is_file():
+        raise FileNotFoundError(f"target source file not found: {target}")
+
+    def apply_transform(transform, message: str) -> str:
+        text = target.read_text(encoding="utf-8")
+        target.write_text(transform(text), encoding="utf-8", newline="\n")
+        _git(repo, "add", TARGET_RELPATH)
+        return _commit(repo, message)
+
+    branches: dict[str, str] = {}
+
+    _git(repo, "checkout", "--quiet", "-B", DIVERGENCE_BRANCH, base_ref)
+    branches[DIVERGENCE_BRANCH] = apply_transform(
+        transform_divergence_camelize,
+        "refactor: replace regex in camelize with split",
+    )
+
+    _git(repo, "checkout", "--quiet", "-B", CLEAN_BRANCH, base_ref)
+    branches[CLEAN_BRANCH] = apply_transform(
+        transform_clean_ordinal,
+        "refactor: clarify ordinal suffix lookup",
+    )
+    if followup:
+        branches[CLEAN_BRANCH] = apply_transform(
+            transform_clean_ordinal_followup,
+            "refactor: use f-string in ordinalize",
+        )
+
+    _git(repo, "checkout", "--quiet", "-B", IMPURE_BRANCH, base_ref)
+    branches[IMPURE_BRANCH] = apply_transform(
+        transform_impure_register_rule,
+        "refactor: log irregular rule registrations",
+    )
+
+    _git(repo, "checkout", "--quiet", base_ref)
+    return branches
 
 
 def _gh(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
@@ -327,10 +292,7 @@ def _ensure_label(repo: str) -> None:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"gh label list failed: {detail}")
-    try:
-        labels = json.loads(result.stdout or "[]")
-    except ValueError as exc:
-        raise RuntimeError("gh label list returned invalid JSON") from exc
+    labels = json.loads(result.stdout or "[]")
     names = {str(item.get("name", "")).lower() for item in labels if isinstance(item, dict)}
     if "refactor" in names:
         return
@@ -338,67 +300,46 @@ def _ensure_label(repo: str) -> None:
         [
             "label", "create", "refactor",
             "--repo", repo,
-            "--color", "1D76DB",
-            "--description", "Refactor pull request",
+            "--description", "Behavior-preserving refactor checked by Seam",
+            "--color", "0E8A16",
         ],
         check=False,
     )
     if created.returncode != 0:
-        text = (created.stderr + created.stdout).lower()
-        if "already exists" not in text:
-            detail = (created.stderr or created.stdout).strip()
-            raise RuntimeError(f"gh label create failed: {detail}")
+        detail = (created.stderr or created.stdout).strip()
+        raise RuntimeError(f"gh label create failed: {detail}")
+
+
+def _list_open_prs(repo: str, branch: str) -> list[dict]:
+    result = _gh(
+        ["pr", "list", "--repo", repo, "--head", branch, "--state", "open", "--json", "number,url"],
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"gh pr list failed: {detail}")
+    return json.loads(result.stdout or "[]")
 
 
 def _ensure_pr(repo: str, branch: str, title: str, body: str, *, reset: bool) -> str:
-    listed = _gh(
-        [
-            "pr", "list",
-            "--repo", repo,
-            "--state", "open",
-            "--head", branch,
-            "--limit", "20",
-            "--json", "number,url,headRefName",
-        ],
-        check=False,
-    )
-    if listed.returncode != 0:
-        detail = (listed.stderr or listed.stdout).strip()
-        raise RuntimeError(f"gh pr list failed: {detail}")
-    try:
-        prs = json.loads(listed.stdout or "[]")
-    except ValueError as exc:
-        raise RuntimeError("gh pr list returned invalid JSON") from exc
-    prs = [p for p in prs if isinstance(p, dict) and p.get("headRefName") == branch]
-
-    if prs and reset:
-        for pr in prs:
-            closed = _gh(
-                ["pr", "close", str(pr["number"]), "--repo", repo],
-                check=False,
-            )
+    existing = _list_open_prs(repo, branch)
+    if reset and existing:
+        for pr in existing:
+            closed = _gh(["pr", "close", str(pr["number"]), "--repo", repo], check=False)
             if closed.returncode != 0:
                 detail = (closed.stderr or closed.stdout).strip()
                 raise RuntimeError(f"gh pr close failed: {detail}")
-        prs = []
-
-    if prs:
-        number = str(prs[0]["number"])
+        existing = []
+    if existing:
+        number = str(existing[0]["number"])
         edited = _gh(
-            [
-                "pr", "edit", number,
-                "--repo", repo,
-                "--title", title,
-                "--body", body,
-                "--add-label", "refactor",
-            ],
+            ["pr", "edit", number, "--repo", repo, "--title", title, "--body", body, "--add-label", "refactor"],
             check=False,
         )
         if edited.returncode != 0:
             detail = (edited.stderr or edited.stdout).strip()
             raise RuntimeError(f"gh pr edit failed: {detail}")
-        return str(prs[0].get("url", ""))
-
+        return str(existing[0].get("url", number))
     created = _gh(
         [
             "pr", "create",
@@ -420,24 +361,21 @@ def _ensure_pr(repo: str, branch: str, title: str, body: str, *, reset: bool) ->
 def push_demo(
     repo: str,
     *,
-    source_repo: Path | None = None,
-    action_dir: Path | None = None,
     followup: bool = False,
     reset_prs: bool = False,
+    only_followup: bool = False,
 ) -> dict[str, object]:
-    repo = repo.strip()
+    """Push the three demo branches to OWNER/NAME off origin/main and open or update PRs."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repo):
         raise ValueError("--repo must be OWNER/NAME")
+    url = f"https://github.com/{repo}.git"
     with tempfile.TemporaryDirectory(prefix="seam-demo-") as tmp:
         dest = Path(tmp) / "repo"
-        branches = build_local_repo(
-            dest,
-            source_repo=source_repo,
-            action_dir=action_dir,
-            followup=followup,
-        )
-        url = f"https://github.com/{repo}.git"
-        _git(dest, "push", "--force", url, "main")
+        _run(["git", "clone", "--quiet", "--branch", "main", "--single-branch", "--", url, str(dest)])
+        branches = _create_demo_branches(dest, base_ref="main", followup=followup or only_followup)
+        if only_followup:
+            _git(dest, "push", "--force", url, CLEAN_BRANCH)
+            return {"repo": repo, "branches": {CLEAN_BRANCH: branches[CLEAN_BRANCH]}, "prs": {}}
         for branch in branches:
             _git(dest, "push", "--force", url, branch)
         _ensure_label(repo)
@@ -449,67 +387,36 @@ def push_demo(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build the Seam demo repository locally or on GitHub."
+        prog="setup_demo.py",
+        description="Build or reset the three Seam demo pull requests.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument(
-        "--local-only",
-        action="store_true",
-        help="Build the demo repository at --dest without pushing.",
-    )
-    mode.add_argument(
-        "--push",
-        action="store_true",
-        help="Build the demo repository and push it to GitHub.",
-    )
-    parser.add_argument("--dest", type=Path, help="Destination path for --local-only.")
-    parser.add_argument("--repo", help="GitHub repository in OWNER/NAME form for --push.")
-    parser.add_argument(
-        "--source-repo",
-        type=Path,
-        help="Local source tree to copy instead of cloning UPSTREAM_URL.",
-    )
-    parser.add_argument(
-        "--action-dir",
-        type=Path,
-        help="Directory holding seam-check.yml and seam-publish.yml.",
-    )
-    parser.add_argument(
-        "--followup",
-        action="store_true",
-        help="Add the second commit on demo/clean-ordinal.",
-    )
-    parser.add_argument(
-        "--reset-prs",
-        action="store_true",
-        help="Close existing open demo pull requests before creating new ones.",
-    )
+    mode.add_argument("--local-only", action="store_true", help="Create a local git repository without pushing.")
+    mode.add_argument("--push", action="store_true", help="Push demo branches to GitHub and open or update PRs.")
+    parser.add_argument("--dest", type=Path, help="Destination directory for --local-only.")
+    parser.add_argument("--repo", help="GitHub repository OWNER/NAME for --push.")
+    parser.add_argument("--source-repo", type=Path, default=None, help="Local source repo for --local-only.")
+    parser.add_argument("--followup", action="store_true", help="Include follow-up commit on demo/clean-ordinal.")
+    parser.add_argument("--only-followup", action="store_true", help="Push only the follow-up commit on demo/clean-ordinal.")
+    parser.add_argument("--reset-prs", action="store_true", help="Close existing open demo PRs before creating new ones.")
     args = parser.parse_args(argv)
 
     try:
         if args.local_only:
             if args.dest is None:
                 parser.error("--local-only requires --dest")
-            branches = build_local_repo(
-                args.dest,
-                source_repo=args.source_repo,
-                action_dir=args.action_dir,
-                followup=args.followup,
-            )
-            print(f"built {args.dest}")
-            for branch, sha in branches.items():
-                print(f"{branch} {sha}")
+            build_local_repo(args.dest, source_repo=args.source_repo, followup=args.followup)
+            print(f"created local demo repository at {args.dest}")
             return 0
         if not args.repo:
             parser.error("--push requires --repo OWNER/NAME")
-        result = push_demo(
+        push_demo(
             args.repo,
-            source_repo=args.source_repo,
-            action_dir=args.action_dir,
             followup=args.followup,
             reset_prs=args.reset_prs,
+            only_followup=args.only_followup,
         )
-        print(f"pushed {result['repo']}")
+        print(f"pushed demo branches to {args.repo}")
         return 0
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
