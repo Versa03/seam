@@ -47,6 +47,7 @@
           <p class="lead">
             Coding agents send clean refactor PRs whose tests stay green while edge cases shift.
             Seam pairs each changed Python function across git refs, executes old and new versions side by side on generated inputs,
+            profiles deterministic opcodes with empirical complexity fits, sandboxes workers at the OS level,
             and posts a single sticky receipt on the pull request.
           </p>
           <div class="hero-actions">
@@ -61,6 +62,12 @@
               <span class="copy-state copy-done" aria-hidden="true">Copied</span>
             </button>
           </div>
+          <ul class="hero-badges" aria-label="Capabilities">
+            <li class="hero-badge">Deterministic opcodes + <code>R^2</code> fit</li>
+            <li class="hero-badge">OS-level worker sandbox</li>
+            <li class="hero-badge">13+ stdlib types replayed</li>
+            <li class="hero-badge">120 / 120 fixtures</li>
+          </ul>
         </div>
 
         <aside class="hero-verdicts" aria-label="Three verdicts">
@@ -78,7 +85,7 @@
               <span class="verdict-title">NO DIVERGENCE FOUND</span>
               <span class="verdict-code">exit 0</span>
             </div>
-            <p>Exact input count, old vs new branch coverage, unreached branches, and advisory memory, CPU, and scaling profiling.</p>
+            <p>Exact input count, old vs new branch coverage, unreached branches, and advisory profiling: deterministic bytecode + C-call opcodes, 5-6 point empirical complexity fit (<code>O(1)</code>..<code>O(n^3+)</code> with <code>R^2</code>), peak memory, and median CPU.</p>
           </div>
           <div class="verdict-card verdict-unv" data-tip="Concludes neutral so reviewers know what to read by hand">
             <div class="verdict-head">
@@ -275,6 +282,27 @@
             </ol>
           </article>
         </div>
+
+        <div class="sandbox-strip" role="group" aria-label="OS-level worker sandbox layers">
+          <div class="sandbox-head">
+            <span class="sandbox-badge">OS-level worker sandbox</span>
+            <p>Each differential worker process is confined beyond the Python audit hook, with <code>worker_sandbox = true</code> by default.</p>
+          </div>
+          <div class="sandbox-grid">
+            <div class="sandbox-item">
+              <h4>Windows Job Object</h4>
+              <p><code>ActiveProcessLimit=1</code>, <code>ProcessMemoryLimit</code> from <code>worker_mem_limit_mb</code>, and <code>KillOnJobClose</code> hard-kill on parent exit.</p>
+            </div>
+            <div class="sandbox-item">
+              <h4>Linux <code>seccomp-bpf</code> + <code>rlimit</code></h4>
+              <p>Syscall filter plus <code>RLIMIT_FSIZE=0</code>, <code>RLIMIT_CORE=0</code>, <code>RLIMIT_AS</code>, <code>RLIMIT_NOFILE</code>, and <code>PR_SET_NO_NEW_PRIVS</code>.</p>
+            </div>
+            <div class="sandbox-item">
+              <h4>Environment + audit hook</h4>
+              <p>Secret environment stripping (<code>*_API_KEY</code>, <code>*_TOKEN</code>, <code>*_SECRET*</code>, <code>*_PASSWORD*</code>, <code>*_CREDENTIAL*</code>, <code>*_PRIVATE_KEY*</code>), isolated temp dirs, and <code>sys.addaudithook</code>.</p>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -311,14 +339,29 @@
 
         <div class="metrics-grid">
           <div class="metric-card">
-            <div class="metric-val tabular">1,292</div>
+            <div class="metric-val tabular">1,595</div>
             <div class="metric-label">Tests passing</div>
             <p>Green on both Linux (<code>ubuntu-latest</code>) and Windows (<code>windows-latest</code>) CI with Python 3.11.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val tabular">117 / 117</div>
+            <div class="metric-val tabular">120 / 120</div>
             <div class="metric-label">Fixtures match</div>
-            <p>111 behavioral pairs plus 6 resource profiling pairs (memory bloat, quadratic scaling, and clean zero-false-positive baselines).</p>
+            <p>111 behavioral pairs plus 6 resource profiling pairs and 3 rich-type replay pairs (memory bloat, quadratic scaling, and clean zero-false-positive baselines).</p>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val tabular">O(n) -&gt; O(n^2)</div>
+            <div class="metric-label">Deterministic opcodes &amp; complexity fit</div>
+            <p>Bytecode plus C-call opcode counts with 5-6 point empirical scaling, empirical class fit (<code>O(1)</code>..<code>O(n^3+)</code> with <code>R^2</code>), deterministic <code>tracemalloc</code> peak memory, and CPU fallback for C-builtin loops.</p>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val tabular">13+</div>
+            <div class="metric-label">Stdlib types auto-replayed</div>
+            <p><code>seam repro</code> and <code>pytest</code> snippets replay <code>Decimal</code>, <code>Fraction</code>, <code>date</code>/<code>time</code>/<code>datetime</code>/<code>timedelta</code>, <code>bytearray</code>, <code>range</code>, <code>slice</code>, <code>UUID</code>, <code>ipaddress.*</code>, <code>re.Pattern</code>, and pure paths.</p>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val tabular">2 OS layers</div>
+            <div class="metric-label">Worker process sandbox</div>
+            <p>Windows Job Objects (<code>ActiveProcessLimit=1</code>, <code>ProcessMemoryLimit</code>, <code>KillOnJobClose</code>) and Linux <code>seccomp-bpf</code> + <code>rlimit</code> + <code>PR_SET_NO_NEW_PRIVS</code>, plus secret env stripping and <code>sys.addaudithook</code>.</p>
           </div>
           <div class="metric-card">
             <div class="metric-val tabular">165 / 165</div>
@@ -338,7 +381,7 @@
           <div class="metric-card">
             <div class="metric-val tabular">0 / 0</div>
             <div class="metric-label">Banned words &amp; orphan workers</div>
-            <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed receipts and <code>peak_mem_bytes</code> are byte-identical.</p>
+            <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed opcodes, receipts, and <code>peak_mem_bytes</code> are byte-identical.</p>
           </div>
         </div>
       </div>
@@ -384,7 +427,11 @@ time_budget_s = 20.0
 timeout_s = 2.0
 fail_on_divergence = true
 profile_resources = true
+opcode_regression_ratio = 5.0
+min_opcodes = 500
 fail_on_resource_regression = false
+worker_sandbox = true
+worker_mem_limit_mb = 1024
 pure = ["pkg/mod.py::known_pure_fn"]
 exclude = ["tests/*"]
 

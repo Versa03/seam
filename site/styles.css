@@ -380,6 +380,26 @@ h3 {
   white-space: nowrap;
 }
 
+.hero-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hero-badge {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  box-shadow: var(--inset-highlight);
+}
+
 .hero-verdicts {
   display: grid;
   gap: 10px;
@@ -1117,6 +1137,68 @@ h3 {
   line-height: 1.35;
 }
 
+.sandbox-strip {
+  margin-top: 18px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--inset-highlight);
+}
+
+.sandbox-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.sandbox-head p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sandbox-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.sandbox-item {
+  padding: 13px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0a0d13;
+}
+
+.sandbox-item h4 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.sandbox-item p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 /* Taxonomy with subtle non-blocking staggered enter */
 .filter-bar {
   display: flex;
@@ -1398,6 +1480,7 @@ h3 {
   .hero-inner,
   .workbench,
   .pipeline-grid,
+  .sandbox-grid,
   .quickstart-grid {
     grid-template-columns: 1fr;
   }

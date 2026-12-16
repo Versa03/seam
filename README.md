@@ -12,8 +12,8 @@ Seam checks refactor PRs that claim "no behavior change". For every changed Pyth
 
 Every checked function receives exactly one of three verdicts:
 
-- `DIVERGENCE`: a minimized counterexample, both observations, a local `seam repro` command, and a copy-pasteable `pytest` snippet pinning the old behavior.
-- `NO DIVERGENCE FOUND`: the number of inputs run, branch coverage on old and new code, any unreached branches, and optional advisory resource profiling (peak memory via `tracemalloc`, median CPU time, and empirical scaling observations across 3 fixed input sizes).
+- `DIVERGENCE`: a minimized counterexample, both observations, a local `seam repro` command, and a copy-pasteable `pytest` snippet pinning the old behavior. Both commands auto-replay all builtins plus 13+ allowlisted stdlib types (`Decimal`, `Fraction`, `date`, `time`, `datetime`, `timedelta`, `bytearray`, `range`, `slice`, `UUID`, `ipaddress.*`, `re.Pattern`, `PurePosixPath`, `PureWindowsPath`).
+- `NO DIVERGENCE FOUND`: the number of inputs run, branch coverage on old and new code, any unreached branches, and optional advisory resource profiling. The profile reports deterministic bytecode plus C-call opcode counts (`sys.settrace` plus `sys.setprofile`), 5-6 point empirical scaling (`32 -> 64 -> 128 -> 256 -> 512 -> 1024`) with an empirical complexity class fit (`O(1)` through `O(n^3+)` and `R^2`), deterministic `tracemalloc` peak memory, median CPU time, and a CPU fallback fit for C-builtin loops.
 - `UNVERIFIABLE`: an explicit reason code explaining why Seam could not check the function (`io_static`, `io_observed`, `time_or_random`, `global_state`, `needs_receiver`, `nondeterministic`, `signature_changed`, `no_strategy`, `insufficient_inputs`, `import_failed`, `budget_exhausted`).
 
 Functions whose AST did not change (comments, docstrings, or formatting only) receive the status `SKIPPED`.
@@ -77,10 +77,14 @@ Exit codes:
 1. **AST pairing**: diffs `base..head` with rename detection, ignoring comments, docstrings, and formatting.
 2. **Purity gate**: static AST scan (one level into same-module helpers) plus a `sys.addaudithook` dynamic guard in worker subprocesses.
 3. **Strategy synthesis**: uses user overrides first, then `st.from_type` on type annotations, then optional coverage-guided LLM strategy synthesis (with `FIREWORKS_API_KEY`, AST-validated and resource-bounded) cached under `.seam-cache/strategies/`.
-4. **Isolated differential workers**: runs old and new code in separate git worktrees and persistent worker subprocesses with deterministic `PYTHONHASHSEED`, per-call timeouts, and parent-death watchdogs.
+4. **OS-level sandboxed differential workers**: runs old and new code in separate git worktrees and persistent worker subprocesses with deterministic `PYTHONHASHSEED`, per-call timeouts, and parent-death watchdogs. Worker processes get defense-in-depth sandboxing:
+   - Windows Job Objects with `ActiveProcessLimit=1`, `ProcessMemoryLimit`, and `KillOnJobClose`.
+   - Linux `seccomp-bpf` plus `rlimit` (`RLIMIT_FSIZE=0`, `RLIMIT_CORE=0`, `RLIMIT_AS`, `RLIMIT_NOFILE`) and `PR_SET_NO_NEW_PRIVS`.
+   - Secret environment stripping (`*_API_KEY`, `*_TOKEN`, `*_SECRET*`, `*_PASSWORD*`, `*_CREDENTIAL*`, `*_PRIVATE_KEY*`), isolated per-worker temp directories, and a `sys.addaudithook` guard active during each call.
 5. **Nondeterminism self-check**: compares `old` against `old` across separate hash seeds before differential fuzzing.
 6. **Comparison and shrinking**: compares outcome kind, exception type, return value (with exact float/NaN semantics or `float_tol`), and post-call argument mutation, then shrinks counterexamples with Hypothesis.
-7. **Deterministic resource profiling (advisory)**: for functions with `NO DIVERGENCE FOUND`, runs a separate `profile` worker op (after coverage tracing stops) on the largest observed inputs plus a 3-size empirical scaling probe (`64 -> 256 -> 1024` for collections/strings/bytes, `16 -> 64 -> 256` for positive integers). Peak memory (`tracemalloc`) runs isolated from CPU timing (`process_time_ns` on Linux/macOS, `perf_counter_ns` on Windows) so neither distorts the other. Behavioral verdicts are never altered; resource regressions are advisory unless `fail_on_resource_regression = true` is enabled.
+7. **Deterministic opcode profiling and empirical scaling (advisory)**: for functions with `NO DIVERGENCE FOUND`, runs a separate `profile` worker op after coverage tracing stops. It counts Python bytecode opcodes (`sys.settrace` with `f_trace_opcodes`) plus C-call events (`sys.setprofile`), which are bit-for-bit deterministic for a fixed seed, and measures deterministic `tracemalloc` peak memory. Scaling probes 5-6 sizes (`32 -> 64 -> 128 -> 256 -> 512 -> 1024` for collections, strings, and bytes; `16 -> 32 -> 64 -> 128 -> 256` for positive integers), fits empirical complexity classes from `O(1)` through `O(n^3+)` with `R^2` on the opcode series, and falls back to CPU timing for C-builtin loops. CPU timing uses `process_time_ns` on Linux and macOS and `perf_counter_ns` on Windows. Behavioral verdicts are never altered; resource regressions are advisory unless `fail_on_resource_regression = true` is enabled.
+8. **Rich-type codec and replay**: an allowlisted tagged JSON codec (`seam_diff/codec.py`) encodes builtins plus `Decimal`, `Fraction`, `date`, `time`, `datetime`, `timedelta`, `bytearray`, `range`, `slice`, `UUID`, `ipaddress.*`, `re.Pattern`, `PurePosixPath`, and `PureWindowsPath` without `pickle` or `eval`. `seam repro` and `pytest` snippets auto-replay these values.
 
 ## Configuration
 
@@ -94,9 +98,13 @@ fail_on_divergence = false
 profile_resources = true
 mem_regression_ratio = 3.0
 cpu_regression_ratio = 5.0
+opcode_regression_ratio = 5.0
 min_mem_delta_bytes = 65536
 min_cpu_us = 500.0
+min_opcodes = 500
 fail_on_resource_regression = false
+worker_sandbox = true
+worker_mem_limit_mb = 1024
 always = false
 pure = ["pkg/mod.py::known_pure_fn"]
 exclude = ["tests/*"]
@@ -116,10 +124,10 @@ Seam splits CI into two workflows so untrusted PR code never runs with write tok
 
 ## Limitations
 
-- Python only (3.11+). Module-level functions and `@staticmethod`s only; instance methods report `UNVERIFIABLE(needs_receiver)` and `async def` functions report `UNVERIFIABLE(no_strategy)`.
-- Resource profiling reports empirical peak memory (`tracemalloc`), median CPU time, and 3-size scaling observations; it is not a formal Big-O complexity proof, and CPU timings vary with host load (while `peak_mem_bytes` stays deterministic for a fixed seed).
-- Dynamic `sys.addaudithook` detects accidental IO; it is not a security sandbox. Isolation comes from the CI runner and the two-workflow split.
-- `seam repro` replays JSON-encodable builtin argument types; divergences on types such as `Decimal`, `Fraction`, or `datetime` print the recorded call and observations instead of auto-replaying.
+- Python 3.11+ module-level functions and `@staticmethod`s only. Instance methods report `UNVERIFIABLE(needs_receiver)` and `async def` functions report `UNVERIFIABLE(no_strategy)`.
+- Empirical resource profiling and multi-point complexity fitting (`O(1)` through `O(n^3+)` with `R^2`) are empirical measurements on bounded inputs, not a formal mathematical Big-O proof. C-builtin CPU fallback timings vary slightly with host load, while bytecode opcodes and `peak_mem_bytes` stay byte-identical for a fixed seed.
+- OS-level worker sandboxing (Windows Job Object or Linux `seccomp-bpf` plus `rlimit` and `PR_SET_NO_NEW_PRIVS`) with `sys.addaudithook` and the two-workflow CI split provides process-level defense-in-depth, not a full VM or container hypervisor.
+- `seam repro` and `pytest` snippets auto-replay all builtins plus 13+ allowlisted stdlib types (`Decimal`, `Fraction`, `date`, `time`, `datetime`, `timedelta`, `bytearray`, `range`, `slice`, `UUID`, `ipaddress.*`, `re.Pattern`, `PurePosixPath`, `PureWindowsPath`). Custom user-defined classes without an allowlisted encoding print the recorded call and observations instead of auto-replaying.
 
 ## Prior work
 

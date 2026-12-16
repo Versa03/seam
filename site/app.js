@@ -146,17 +146,17 @@ const PRESETS = {
   },
   resources: {
     receiptKey: "resources",
-    number: "Phase 3.5",
+    number: "Phase 3.6",
     branch: "refactor/perfkit-helpers",
     filename: "perfkit.py",
-    title: "refactor: simplify perfkit helpers (memory & scaling advisory)",
+    title: "refactor: simplify perfkit helpers (opcodes & empirical scaling advisory)",
     url: "https://github.com/Versa03/seam/tree/main/fixtures/pairs",
     linkLabel: "Browse fixtures ->",
     unitTests: "Unit tests: all passing",
-    timing: "500 inputs + 3-size scaling probe",
-    commentMeta: "seam/v1 · advisory resource profiling (peak mem + CPU + scaling)",
+    timing: "500 inputs + 5-6 point empirical scaling probe",
+    commentMeta: "seam/v1 · advisory deterministic opcodes + empirical complexity fit + peak mem + CPU",
     caption:
-      "All three functions preserve behavior (NO DIVERGENCE FOUND). Seam keeps behavioral verdicts untouched while surfacing advisory regressions: sum_squares allocates 430x peak memory, count_matching_pairs grows quadratically across 64 -> 256 -> 1024, and running_totals stays clean with zero false positives.",
+      "All three functions preserve behavior (NO DIVERGENCE FOUND). Seam keeps behavioral verdicts untouched while surfacing advisory regressions: sum_squares allocates 430x peak memory, count_matching_pairs runs 13,849 -> 1,445,137 deterministic opcodes (104.35x) and fits O(n) -> O(n^2) with R^2=1.000 across 5 scaling points, and running_totals stays clean with zero false positives.",
     diff: [
       "@@ -1,19 +1,22 @@",
       "+import itertools",
@@ -171,8 +171,9 @@ const PRESETS = {
       "-        counts[x] = counts.get(x, 0) + 1",
       "-    return sum(c * (c - 1) // 2 for c in counts.values())",
       "+    total = 0",
-      "+    for i in range(len(nums)):",
-      "+        for j in range(i + 1, len(nums)):",
+      "+    n = len(nums)",
+      "+    for i in range(n):",
+      "+        for j in range(i + 1, n):",
       "+            if nums[i] == nums[j]:",
       "+                total += 1",
       "+    return total",
@@ -392,11 +393,24 @@ function fmtRatio(value) {
   return Number.isFinite(n) ? `${n.toFixed(2)}x` : null;
 }
 
+function fmtInt(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString("en-US") : null;
+}
+
+function fmtR2(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toFixed(3) : null;
+}
+
 function hasResourceRegression(res) {
   if (!res || typeof res !== "object") return false;
   return (
     res.mem_regression === true ||
     res.cpu_regression === true ||
+    res.opcode_regression === true ||
     Boolean(res.scaling && res.scaling.scaling_regression === true)
   );
 }
@@ -641,6 +655,7 @@ function renderReceiptInto(container, receipt, highlightId = null) {
           const tripped = [];
           if (res.mem_regression) tripped.push("peak memory");
           if (res.cpu_regression) tripped.push("CPU time");
+          if (res.opcode_regression) tripped.push("deterministic opcodes");
           if (res.scaling && res.scaling.scaling_regression) tripped.push("empirical scaling");
           const adv = el("div", "resource-advisory");
           adv.append(el("strong", "", "⚠️ Resource regression advisory: "));
@@ -671,15 +686,46 @@ function renderReceiptInto(container, receipt, highlightId = null) {
         );
         kv.append(cpuRow);
 
+        if (res.old_opcodes !== null && res.old_opcodes !== undefined) {
+          const oldOps = fmtInt(res.old_opcodes);
+          const newOps = fmtInt(res.new_opcodes);
+          const opRatio = fmtRatio(res.opcode_ratio);
+          const opcodeRow = el("div", "detail-row tabular");
+          opcodeRow.append(el("span", "k", "Deterministic opcodes:"));
+          opcodeRow.append(
+            el(
+              "code",
+              "",
+              `${oldOps ?? "-"} -> ${newOps ?? "-"}${opRatio ? ` (${opRatio})` : ""}`
+            )
+          );
+          kv.append(opcodeRow);
+        }
+
         if (res.scaling && Array.isArray(res.scaling.points) && res.scaling.points.length) {
           const sc = res.scaling;
           const parts = [];
           const oc = fmtRatio(sc.old_cpu_growth);
           const nc = fmtRatio(sc.new_cpu_growth);
           if (oc && nc) parts.push(`CPU growth ${oc} -> ${nc}`);
+          const oo = fmtRatio(sc.old_opcode_growth);
+          const no = fmtRatio(sc.new_opcode_growth);
+          if (oo && no) parts.push(`opcode growth ${oo} -> ${no}`);
           const om = fmtRatio(sc.old_mem_growth);
           const nm = fmtRatio(sc.new_mem_growth);
           if (om && nm) parts.push(`mem growth ${om} -> ${nm}`);
+          const oldClass = sc.old_class || "-";
+          const newClass = sc.new_class || "-";
+          const oldR2 = fmtR2(sc.old_r_squared);
+          const newR2 = fmtR2(sc.new_r_squared);
+          if (sc.old_class || sc.new_class) {
+            const r2Text =
+              oldR2 && newR2 && oldR2 !== newR2
+                ? `R^2=${oldR2} -> ${newR2}`
+                : `R^2=${oldR2 ?? newR2 ?? "-"}`;
+            const metric = sc.fit_metric ? ` [${sc.fit_metric}]` : "";
+            parts.push(`class ${oldClass} -> ${newClass}, ${r2Text}${metric}`);
+          }
           const scRow = el("div", "detail-row tabular");
           scRow.append(el("span", "k", "Scaling:"));
           scRow.append(
