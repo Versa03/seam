@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from seam_diff.model import REASON_TEXT, Reason, Verdict
@@ -94,26 +95,83 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return EXIT_DIVERGENCE if receipt.totals["divergence"] else EXIT_CLEAN
 
 
+def _obs_ns(obs: Any) -> Any:
+    obs = obs if isinstance(obs, dict) else {}
+    return SimpleNamespace(
+        kind=obs.get("kind"),
+        value_repr=obs.get("value_repr"),
+        exc_type=obs.get("exc_type"),
+        exc_msg=obs.get("exc_msg"),
+        mutated_repr=obs.get("mutated_repr"),
+        io_event=obs.get("io_event"),
+    )
+
+
+def _div_call_text(div: dict) -> str:
+    args = div.get("args_repr")
+    args = args if isinstance(args, (list, tuple)) else []
+    kwargs = div.get("kwargs_repr")
+    kwargs = kwargs if isinstance(kwargs, dict) else {}
+    parts = [str(a) for a in args]
+    parts.extend(f"{k}={v}" for k, v in kwargs.items())
+    return ", ".join(parts)
+
+
 def _cmd_repro(args: argparse.Namespace) -> int:
-    from seam_diff.codec import decode
+    from seam_diff.codec import CodecError, decode
     from seam_diff.compare import compare
     from seam_diff.model import module_name
     from seam_diff.pool import WorkerPool
     from seam_diff.receipt import from_json
     from seam_diff.worktree import worktrees
 
-    data = from_json(Path(args.receipt).read_text(encoding="utf-8"))
-    entry = next((r for r in data["results"] if r["id"] == args.fn), None)
+    receipt_path = Path(args.receipt)
+    try:
+        text = receipt_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read receipt {receipt_path}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    try:
+        data = from_json(text)
+    except ValueError as exc:
+        print(f"invalid receipt {receipt_path}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    results = data.get("results")
+    entry = (
+        next((r for r in results if isinstance(r, dict) and r.get("id") == args.fn), None)
+        if isinstance(results, list)
+        else None
+    )
     if entry is None:
         print(f"no result for {args.fn} in {args.receipt}", file=sys.stderr)
         return EXIT_TOOL_ERROR
+    verdict = entry.get("verdict")
     div = entry.get("divergence")
-    if not div or div.get("args_encoded") is None:
-        print(f"{args.fn} has no replayable counterexample", file=sys.stderr)
+    if verdict != "DIVERGENCE" or not isinstance(div, dict):
+        status = verdict or entry.get("status") or "unknown"
+        print(f"{args.fn} did not diverge (verdict: {status})", file=sys.stderr)
         return EXIT_TOOL_ERROR
-    call_args, call_kwargs = decode(div["args_encoded"])
-    path, qualname = entry["path"], entry["qualname"]
-    old_path = entry["old_path"] or path
+    qualname = entry.get("qualname") or args.fn
+    call = _div_call_text(div)
+    field = div.get("field")
+    if div.get("args_encoded") is None:
+        print(f"input: {qualname}({call})")
+        print(f"old:   {_describe(_obs_ns(div.get('old')), field == 'mutation')}")
+        print(f"new:   {_describe(_obs_ns(div.get('new')), field == 'mutation')}")
+        print(
+            f"{args.fn} cannot be replayed automatically: the counterexample contains "
+            "non-replayable argument types (such as Decimal, Fraction, "
+            "date/datetime, or custom objects) that are not encodable in receipt.json",
+            file=sys.stderr,
+        )
+        return EXIT_TOOL_ERROR
+    try:
+        call_args, call_kwargs = decode(div["args_encoded"])
+    except (CodecError, KeyError, TypeError, ValueError) as exc:
+        print(f"cannot decode stored counterexample for {args.fn}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    path = entry["path"]
+    old_path = entry.get("old_path") or path
     cfg = data.get("config", {})
     repo = Path(args.repo).resolve()
     with worktrees(repo, data["base_sha"], data["head_sha"]) as (base_root, head_root):
@@ -126,7 +184,6 @@ def _cmd_repro(args: argparse.Namespace) -> int:
             timeout = float(cfg.get("timeout_s", 2.0))
             old = pool.old.call(module_name(old_path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
             new = pool.new.call(module_name(path), qualname, tuple(call_args), dict(call_kwargs), data["seed"], timeout)
-    call = ", ".join([*div["args_repr"], *(f"{k}={v}" for k, v in div["kwargs_repr"].items())])
     if "io" in (old.kind, new.kind):
         print(f"input: {qualname}({call})\nreplay did IO ({old.io_event or new.io_event}); not comparable", file=sys.stderr)
         return EXIT_TOOL_ERROR
