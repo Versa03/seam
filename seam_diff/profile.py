@@ -617,7 +617,12 @@ def _profile_function(
             cpu_scaling_regressed = False
             opcode_scaling_regressed = False
             if len(scaling_points) >= 2:
-                (s1, m1), (s2, m2) = scaling_points[-2], scaling_points[-1]
+                s2, m2 = scaling_points[-1]
+                s1, m1 = scaling_points[-2]
+                for cand_s, cand_m in reversed(scaling_points[:-1]):
+                    if cand_s > 0 and s2 / cand_s >= 4.0:
+                        s1, m1 = cand_s, cand_m
+                        break
                 if s1 > 0 and s2 > s1:
                     size_factor = s2 / s1
                     norm_exp = math.log(4.0) / math.log(size_factor) if size_factor > 1 else 1.0
