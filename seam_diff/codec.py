@@ -95,7 +95,7 @@ _TAG_KEYS: dict[str, frozenset[str]] = {
 _MAX_DEPTH = 32
 _MAX_NODES = 100_000
 _MAX_STRING = 100_000
-_MAX_INT_BITS = 100_000
+_MAX_INT_BITS = 14_000
 
 _HEX_RE = re.compile(r"(?:[0-9a-f]{2})*")
 _DECIMAL_RE = re.compile(
@@ -641,6 +641,7 @@ def validate_encoded(
         elif tag == "slice":
             for key in ("start", "stop", "step"):
                 walk(node[key], depth + 1)
+            return False
         elif tag == "uuid":
             v = node["v"]
             check_str(v, "uuid value", 64)

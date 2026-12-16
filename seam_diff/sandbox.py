@@ -484,6 +484,8 @@ class _SockFprog(ctypes.Structure):
 
 
 def apply_linux_sandbox(*, mem_limit_mb: int = 1024, max_nofile: int = 256) -> list[str]:
+    if isinstance(mem_limit_mb, bool) or not isinstance(mem_limit_mb, int) or mem_limit_mb <= 0:
+        raise ValueError("mem_limit_mb must be a positive integer")
     if not sys.platform.startswith("linux"):
         raise OSError("Linux sandbox is only available on Linux")
     import resource

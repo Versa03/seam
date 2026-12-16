@@ -363,7 +363,7 @@ def fit_complexity_class(
         return None
     best_r2 = max(r2 for _, r2 in scores)
     for name, r2 in scores:
-        if r2 >= best_r2 - 0.005:
+        if r2 >= best_r2 - 0.001:
             return (name, r2)
     return scores[0]
 

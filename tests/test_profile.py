@@ -604,7 +604,7 @@ def test_fit_complexity_class_identifies_all_classes():
         pure = [1000.0 * n * math.log2(n) + 50000.0 for n in sizes]
         pure_fit = fit_complexity_class(sizes, pure)
         assert pure_fit is not None and pure_fit[1] >= 0.99
-        assert pure_fit[0] in ("O(n)", "O(n log n)")
+        assert pure_fit[0] == "O(n log n)"
     small = (2, 4, 8, 16, 32, 64)
     small_fit = fit_complexity_class(small, [n * math.log2(n) for n in small])
     assert small_fit is not None and small_fit[0] == "O(n log n)"

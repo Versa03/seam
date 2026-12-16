@@ -610,8 +610,8 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
                 caught = exc
                 exc_type = _typename(caught)
         finally:
-            sys.settrace(None)
             sys.setprofile(None)
+            sys.settrace(None)
             opcodes = op_py_opcodes + op_c_calls
             if isinstance(result, types.GeneratorType):
                 try:
