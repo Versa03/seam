@@ -25,7 +25,7 @@ def ordinal(number: int) -> str:
 
 def ordinalize(number: int) -> str:
     """Format an integer with its English ordinal suffix."""
-    return "{}{}".format(number, ordinal(number))
+    return f"{number}{ordinal(number)}"
 
 
 def register_rule(singular: str, plural: str) -> None:
