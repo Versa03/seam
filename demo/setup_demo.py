@@ -224,7 +224,7 @@ def build_local_repo(
         _git(dest, "add", "-A")
         _commit(dest, "chore: import pinned inflection source")
     else:
-        _run(["git", "clone", "--quiet", UPSTREAM_URL, str(dest)])
+        _run(["git", "clone", "--quiet", "--", UPSTREAM_URL, str(dest)])
         _git(dest, "checkout", "--quiet", "-B", "main", UPSTREAM_COMMIT)
 
     actions = Path(action_dir) if action_dir is not None else _default_action_dir()
@@ -435,7 +435,7 @@ def push_demo(
     reset_prs: bool = False,
 ) -> dict[str, object]:
     repo = repo.strip()
-    if repo.count("/") != 1 or not all(part.strip() for part in repo.split("/")):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repo):
         raise ValueError("--repo must be OWNER/NAME")
     with tempfile.TemporaryDirectory(prefix="seam-demo-") as tmp:
         dest = Path(tmp) / "repo"
