@@ -78,7 +78,7 @@
               <span class="verdict-title">NO DIVERGENCE FOUND</span>
               <span class="verdict-code">exit 0</span>
             </div>
-            <p>Exact input count, old vs new branch coverage, and unreached branches. Honest scope with zero overclaiming.</p>
+            <p>Exact input count, old vs new branch coverage, unreached branches, and advisory memory, CPU, and scaling profiling.</p>
           </div>
           <div class="verdict-card verdict-unv" data-tip="Concludes neutral so reviewers know what to read by hand">
             <div class="verdict-head">
@@ -100,7 +100,7 @@
             <h2>Live pull-request receipts from <code>Versa03/seam</code></h2>
           </div>
           <p class="section-note">
-            Rendered from schema-checked <code>seam/v1</code> JSON produced by Seam. Use pointer clicks or keys <kbd>1</kbd>-<kbd>4</kbd>.
+            Rendered from schema-checked <code>seam/v1</code> JSON produced by Seam. Use pointer clicks or keys <kbd>1</kbd>-<kbd>5</kbd>.
           </p>
         </div>
 
@@ -117,6 +117,10 @@
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr3">
               <span class="dot dot-muted" aria-hidden="true"></span>
               <span>PR #3 · UNVERIFIABLE</span>
+            </button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="resources">
+              <span class="dot dot-amber" aria-hidden="true"></span>
+              <span>Resource profiling</span>
             </button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="custom">
               <span class="dot dot-amber" aria-hidden="true"></span>
@@ -200,7 +204,10 @@
                 <h3 class="pr-title">Validate &amp; preview any <code>seam/v1</code> JSON receipt</h3>
                 <p class="mono-dim">Runs client-side schema checks matching Workflow B before rendering.</p>
               </div>
-              <button class="btn btn-sm btn-outline" type="button" id="load-sample-json">Load PR #1 sample</button>
+              <div class="custom-sample-btns">
+                <button class="btn btn-sm btn-outline" type="button" id="load-sample-json">Load PR #1</button>
+                <button class="btn btn-sm btn-outline" type="button" id="load-resource-json">Load Resource sample</button>
+              </div>
             </div>
             <textarea id="custom-json-input" class="json-editor" spellcheck="false" aria-label="Paste receipt.json content" placeholder="Paste receipt.json here..."></textarea>
             <div class="custom-actions">
@@ -304,14 +311,14 @@
 
         <div class="metrics-grid">
           <div class="metric-card">
-            <div class="metric-val tabular">1,153</div>
+            <div class="metric-val tabular">1,292</div>
             <div class="metric-label">Tests passing</div>
             <p>Green on both Linux (<code>ubuntu-latest</code>) and Windows (<code>windows-latest</code>) CI with Python 3.11.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val tabular">111 / 111</div>
+            <div class="metric-val tabular">117 / 117</div>
             <div class="metric-label">Fixtures match</div>
-            <p>Synthetic pairs covering divergences, floats, NaNs, exceptions, generators, mutation, purity, and timeouts.</p>
+            <p>111 behavioral pairs plus 6 resource profiling pairs (memory bloat, quadratic scaling, and clean zero-false-positive baselines).</p>
           </div>
           <div class="metric-card">
             <div class="metric-val tabular">165 / 165</div>
@@ -331,7 +338,7 @@
           <div class="metric-card">
             <div class="metric-val tabular">0 / 0</div>
             <div class="metric-label">Banned words &amp; orphan workers</div>
-            <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed receipts are byte-identical.</p>
+            <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed receipts and <code>peak_mem_bytes</code> are byte-identical.</p>
           </div>
         </div>
       </div>
@@ -376,6 +383,8 @@ seam repro --receipt receipt.json --fn path/to/mod.py::func</code></pre>
 time_budget_s = 20.0
 timeout_s = 2.0
 fail_on_divergence = true
+profile_resources = true
+fail_on_resource_regression = false
 pure = ["pkg/mod.py::known_pure_fn"]
 exclude = ["tests/*"]
 

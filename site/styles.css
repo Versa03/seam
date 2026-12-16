@@ -927,7 +927,32 @@ h3 {
 
 .detail-row .k {
   color: var(--text-muted);
-  min-width: 66px;
+  min-width: 78px;
+}
+
+.details-resource-warn {
+  border-color: rgba(245, 158, 11, 0.34);
+}
+
+.resource-advisory {
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 7px;
+  background: var(--amber-soft);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.resource-advisory strong {
+  color: var(--amber);
+}
+
+.custom-sample-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .snippet-wrap {

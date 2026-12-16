@@ -532,5 +532,276 @@
       "skipped": 3,
       "unverifiable": 1
     }
+  },
+  "resources": {
+    "base_sha": "3e258e3d5016ba41e490f1bfe4fe581f697540b0",
+    "config": {
+      "compare_messages": false,
+      "float_tol": null,
+      "max_examples": 500,
+      "time_budget_s": 20.0,
+      "timeout_s": 2.0
+    },
+    "elapsed_s": 6.016,
+    "head_sha": "e669646e9b14a4fa1064e60ed5d7b772a6c2f4d3",
+    "repo": "Versa03/seam",
+    "results": [
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 2.172,
+        "id": "perfkit.py::count_matching_pairs",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "perfkit.py",
+        "purity_flags": [],
+        "qualname": "count_matching_pairs",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "resources": {
+          "cpu_ratio": 130.92,
+          "cpu_regression": true,
+          "mem_ratio": 0.01,
+          "mem_regression": false,
+          "new_cpu_iqr_us": 1096.2,
+          "new_cpu_median_us": 20541.3,
+          "new_peak_mem_bytes": 348,
+          "note": "empirical CPU/scaling increase observed; not a complexity proof",
+          "old_cpu_iqr_us": 95.0,
+          "old_cpu_median_us": 156.9,
+          "old_peak_mem_bytes": 55512,
+          "samples_profiled": 5,
+          "scaling": {
+            "new_cpu_growth": 18.91,
+            "new_mem_growth": 1.98,
+            "old_cpu_growth": 3.83,
+            "old_mem_growth": 3.95,
+            "param": "nums",
+            "points": [
+              {
+                "new_cpu_us": 133.1,
+                "new_peak_mem_bytes": 176,
+                "old_cpu_us": 13.7,
+                "old_peak_mem_bytes": 3480,
+                "size": 64
+              },
+              {
+                "new_cpu_us": 1086.4,
+                "new_peak_mem_bytes": 176,
+                "old_cpu_us": 41.0,
+                "old_peak_mem_bytes": 14040,
+                "size": 256
+              },
+              {
+                "new_cpu_us": 20541.3,
+                "new_peak_mem_bytes": 348,
+                "old_cpu_us": 156.9,
+                "old_peak_mem_bytes": 55512,
+                "size": 1024
+              }
+            ],
+            "scaling_regression": true,
+            "sizes": [
+              64,
+              256,
+              1024
+            ]
+          }
+        },
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "nums=st.lists(st.one_of(st.sampled_from([0, -1, 1, 2, 3]), st.from_type(int)), max_size=20)",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      },
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 1.156,
+        "id": "perfkit.py::running_totals",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "perfkit.py",
+        "purity_flags": [],
+        "qualname": "running_totals",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "resources": {
+          "cpu_ratio": 0.54,
+          "cpu_regression": false,
+          "mem_ratio": 1.0,
+          "mem_regression": false,
+          "new_cpu_iqr_us": 4.1,
+          "new_cpu_median_us": 30.6,
+          "new_peak_mem_bytes": 45892,
+          "note": null,
+          "old_cpu_iqr_us": 7.6,
+          "old_cpu_median_us": 56.5,
+          "old_peak_mem_bytes": 45812,
+          "samples_profiled": 5,
+          "scaling": {
+            "new_cpu_growth": 2.76,
+            "new_mem_growth": 3.96,
+            "old_cpu_growth": 3.72,
+            "old_mem_growth": 3.98,
+            "param": "values",
+            "points": [
+              {
+                "new_cpu_us": 4.0,
+                "new_peak_mem_bytes": 3044,
+                "old_cpu_us": 5.0,
+                "old_peak_mem_bytes": 2964,
+                "size": 64
+              },
+              {
+                "new_cpu_us": 11.1,
+                "new_peak_mem_bytes": 11588,
+                "old_cpu_us": 15.2,
+                "old_peak_mem_bytes": 11508,
+                "size": 256
+              },
+              {
+                "new_cpu_us": 30.6,
+                "new_peak_mem_bytes": 45892,
+                "old_cpu_us": 56.5,
+                "old_peak_mem_bytes": 45812,
+                "size": 1024
+              }
+            ],
+            "scaling_regression": false,
+            "sizes": [
+              64,
+              256,
+              1024
+            ]
+          }
+        },
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "values=st.lists(st.one_of(st.sampled_from([0, -1, 1]), st.from_type(int)), max_size=20)",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      },
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 1.109,
+        "id": "perfkit.py::sum_squares",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "perfkit.py",
+        "purity_flags": [],
+        "qualname": "sum_squares",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "resources": {
+          "cpu_ratio": 1.19,
+          "cpu_regression": false,
+          "mem_ratio": 430.3,
+          "mem_regression": true,
+          "new_cpu_iqr_us": 44.0,
+          "new_cpu_median_us": 128.3,
+          "new_peak_mem_bytes": 254736,
+          "note": "empirical memory increase observed; not a complexity proof",
+          "old_cpu_iqr_us": 10.9,
+          "old_cpu_median_us": 108.2,
+          "old_peak_mem_bytes": 592,
+          "samples_profiled": 5,
+          "scaling": {
+            "new_cpu_growth": 3.55,
+            "new_mem_growth": 3.99,
+            "old_cpu_growth": 2.31,
+            "old_mem_growth": 1.0,
+            "param": "xs",
+            "points": [
+              {
+                "new_cpu_us": 12.8,
+                "new_peak_mem_bytes": 16176,
+                "old_cpu_us": 8.5,
+                "old_peak_mem_bytes": 592,
+                "size": 64
+              },
+              {
+                "new_cpu_us": 36.1,
+                "new_peak_mem_bytes": 63792,
+                "old_cpu_us": 46.9,
+                "old_peak_mem_bytes": 592,
+                "size": 256
+              },
+              {
+                "new_cpu_us": 128.3,
+                "new_peak_mem_bytes": 254736,
+                "old_cpu_us": 108.2,
+                "old_peak_mem_bytes": 592,
+                "size": 1024
+              }
+            ],
+            "scaling_regression": false,
+            "sizes": [
+              64,
+              256,
+              1024
+            ]
+          }
+        },
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "xs=st.lists(st.one_of(st.sampled_from([24, 25, 26]), st.from_type(int)), max_size=20)",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      }
+    ],
+    "schema": "seam/v1",
+    "seed": 1729,
+    "started_at": "2026-12-16T14:28:33Z",
+    "tool_version": "0.1.0",
+    "totals": {
+      "divergence": 0,
+      "no_divergence_found": 3,
+      "skipped": 0,
+      "unverifiable": 0
+    }
   }
 }

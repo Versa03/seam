@@ -37,7 +37,7 @@ const FIELD_TEXT = {
   mutation: "argument mutation differs",
 };
 
-const SCENARIO_ORDER = ["pr1", "pr2", "pr3", "custom"];
+const SCENARIO_ORDER = ["pr1", "pr2", "pr3", "resources", "custom"];
 
 const PRESETS = {
   pr1: {
@@ -142,6 +142,47 @@ const PRESETS = {
       '+        "registering rule %s -> %s", singular, plural',
       "+    )",
       "     IRREGULAR_RULES[singular.lower()] = plural.lower()",
+    ],
+  },
+  resources: {
+    receiptKey: "resources",
+    number: "Phase 3.5",
+    branch: "refactor/perfkit-helpers",
+    filename: "perfkit.py",
+    title: "refactor: simplify perfkit helpers (memory & scaling advisory)",
+    url: "https://github.com/Versa03/seam/tree/main/fixtures/pairs",
+    linkLabel: "Browse fixtures ->",
+    unitTests: "Unit tests: all passing",
+    timing: "500 inputs + 3-size scaling probe",
+    commentMeta: "seam/v1 · advisory resource profiling (peak mem + CPU + scaling)",
+    caption:
+      "All three functions preserve behavior (NO DIVERGENCE FOUND). Seam keeps behavioral verdicts untouched while surfacing advisory regressions: sum_squares allocates 430x peak memory, count_matching_pairs grows quadratically across 64 -> 256 -> 1024, and running_totals stays clean with zero false positives.",
+    diff: [
+      "@@ -1,19 +1,22 @@",
+      "+import itertools",
+      " def sum_squares(xs: list[int]) -> int:",
+      "-    return sum(x * x for x in xs)",
+      "+    buf = [x * x for x in xs] * 25",
+      "+    return sum(buf[:len(xs)])",
+      " ",
+      " def count_matching_pairs(nums: list[int]) -> int:",
+      "-    counts: dict[int, int] = {}",
+      "-    for x in nums:",
+      "-        counts[x] = counts.get(x, 0) + 1",
+      "-    return sum(c * (c - 1) // 2 for c in counts.values())",
+      "+    total = 0",
+      "+    for i in range(len(nums)):",
+      "+        for j in range(i + 1, len(nums)):",
+      "+            if nums[i] == nums[j]:",
+      "+                total += 1",
+      "+    return total",
+      " ",
+      " def running_totals(values: list[int]) -> list[int]:",
+      "-    out, acc = [], 0",
+      "-    for v in values:",
+      "-        acc += v; out.append(acc)",
+      "-    return out",
+      "+    return list(itertools.accumulate(values))",
     ],
   },
 };
@@ -328,6 +369,46 @@ function fmtPct(value) {
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
 }
 
+function fmtBytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "-";
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function fmtUs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "-";
+  if (n < 1000) return `${n.toFixed(1)} us`;
+  if (n < 1_000_000) return `${(n / 1000).toFixed(2)} ms`;
+  return `${(n / 1_000_000).toFixed(2)} s`;
+}
+
+function fmtRatio(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toFixed(2)}x` : null;
+}
+
+function hasResourceRegression(res) {
+  if (!res || typeof res !== "object") return false;
+  return (
+    res.mem_regression === true ||
+    res.cpu_regression === true ||
+    Boolean(res.scaling && res.scaling.scaling_regression === true)
+  );
+}
+
+function countResourceRegressions(receipt) {
+  let count = 0;
+  for (const r of receipt.results || []) {
+    if (r && hasResourceRegression(r.resources)) count += 1;
+  }
+  return count;
+}
+
 function verdictOrder(verdict) {
   if (verdict === "DIVERGENCE") return 0;
   if (verdict === "UNVERIFIABLE") return 1;
@@ -335,7 +416,7 @@ function verdictOrder(verdict) {
   return 3;
 }
 
-function checkConclusion(receipt, failOnDivergence = true) {
+function checkConclusion(receipt, failOnDivergence = true, failOnResourceRegression = false) {
   const t = receipt.totals || {};
   const d = t.divergence || 0;
   const n = t.no_divergence_found || 0;
@@ -344,6 +425,20 @@ function checkConclusion(receipt, failOnDivergence = true) {
     return {
       conclusion: failOnDivergence ? "failure" : "neutral",
       title: `${d} divergence${d === 1 ? "" : "s"} found`,
+    };
+  }
+  const resRegs = countResourceRegressions(receipt);
+  if (resRegs > 0) {
+    const noun = resRegs === 1 ? "regression" : "regressions";
+    if (failOnResourceRegression) {
+      return {
+        conclusion: "failure",
+        title: `No divergence found; ${resRegs} resource ${noun}`,
+      };
+    }
+    return {
+      conclusion: "neutral",
+      title: `No divergence found (${n} checked; ${resRegs} resource ${noun})`,
     };
   }
   if (n > 0) {
@@ -454,8 +549,11 @@ function renderReceiptInto(container, receipt, highlightId = null) {
 
     let label = `- ${(r.status || "skipped").toUpperCase()}`;
     if (r.verdict === "DIVERGENCE") label = "🔴 DIVERGENCE";
-    else if (r.verdict === "NO_DIVERGENCE_FOUND") label = "🟢 NO DIVERGENCE FOUND";
-    else if (r.verdict === "UNVERIFIABLE") {
+    else if (r.verdict === "NO_DIVERGENCE_FOUND") {
+      label = hasResourceRegression(r.resources)
+        ? "🟢 NO DIVERGENCE FOUND (⚠️ resource)"
+        : "🟢 NO DIVERGENCE FOUND";
+    } else if (r.verdict === "UNVERIFIABLE") {
       const text = REASON_TEXT[r.reason] || "";
       label = text ? `⚪ UNVERIFIABLE: ${text}` : "⚪ UNVERIFIABLE";
     }
@@ -475,15 +573,17 @@ function renderReceiptInto(container, receipt, highlightId = null) {
 
   for (const r of ordered) {
     if (!r.verdict) continue;
-    const details = el("details", "receipt-details");
-    if (r.verdict === "DIVERGENCE") details.open = true;
+    const resReg = r.verdict === "NO_DIVERGENCE_FOUND" && hasResourceRegression(r.resources);
+    const details = el("details", resReg ? "receipt-details details-resource-warn" : "receipt-details");
+    if (r.verdict === "DIVERGENCE" || resReg) details.open = true;
 
     const summary = document.createElement("summary");
     if (r.verdict === "DIVERGENCE" && r.divergence) {
       summary.textContent = `🔴 ${r.qualname}: ${FIELD_TEXT[r.divergence.field] || "differs"}`;
     } else if (r.verdict === "NO_DIVERGENCE_FOUND") {
       const pct = r.coverage ? fmtPct(r.coverage.old_branch_pct) : "";
-      summary.textContent = `🟢 ${r.qualname}: ${r.inputs_run} inputs${pct ? `, ${pct} branches` : ""}`;
+      const warnSuffix = resReg ? ", ⚠️ resource" : "";
+      summary.textContent = `🟢 ${r.qualname}: ${r.inputs_run} inputs${pct ? `, ${pct} branches` : ""}${warnSuffix}`;
     } else if (r.verdict === "UNVERIFIABLE") {
       summary.textContent = `⚪ ${r.qualname}: ${REASON_TEXT[r.reason] || r.reason || ""}`;
     }
@@ -535,6 +635,69 @@ function renderReceiptInto(container, receipt, highlightId = null) {
         covRow.append(el("span", "", `${fmtPct(r.coverage.old_branch_pct)} old -> ${fmtPct(r.coverage.new_branch_pct)} new`));
         kv.append(covRow);
       }
+      if (r.resources && typeof r.resources === "object") {
+        const res = r.resources;
+        if (hasResourceRegression(res)) {
+          const tripped = [];
+          if (res.mem_regression) tripped.push("peak memory");
+          if (res.cpu_regression) tripped.push("CPU time");
+          if (res.scaling && res.scaling.scaling_regression) tripped.push("empirical scaling");
+          const adv = el("div", "resource-advisory");
+          adv.append(el("strong", "", "⚠️ Resource regression advisory: "));
+          adv.append(document.createTextNode(`${tripped.join(", ")} exceeded threshold (advisory by default).`));
+          kv.append(adv);
+        }
+        const memRatio = fmtRatio(res.mem_ratio);
+        const memRow = el("div", "detail-row tabular");
+        memRow.append(el("span", "k", "Peak mem:"));
+        memRow.append(
+          el(
+            "code",
+            "",
+            `${fmtBytes(res.old_peak_mem_bytes)} -> ${fmtBytes(res.new_peak_mem_bytes)}${memRatio ? ` (${memRatio})` : ""}`
+          )
+        );
+        kv.append(memRow);
+
+        const cpuRatio = fmtRatio(res.cpu_ratio);
+        const cpuRow = el("div", "detail-row tabular");
+        cpuRow.append(el("span", "k", "Median CPU:"));
+        cpuRow.append(
+          el(
+            "code",
+            "",
+            `${fmtUs(res.old_cpu_median_us)} -> ${fmtUs(res.new_cpu_median_us)}${cpuRatio ? ` (${cpuRatio})` : ""}`
+          )
+        );
+        kv.append(cpuRow);
+
+        if (res.scaling && Array.isArray(res.scaling.points) && res.scaling.points.length) {
+          const sc = res.scaling;
+          const parts = [];
+          const oc = fmtRatio(sc.old_cpu_growth);
+          const nc = fmtRatio(sc.new_cpu_growth);
+          if (oc && nc) parts.push(`CPU growth ${oc} -> ${nc}`);
+          const om = fmtRatio(sc.old_mem_growth);
+          const nm = fmtRatio(sc.new_mem_growth);
+          if (om && nm) parts.push(`mem growth ${om} -> ${nm}`);
+          const scRow = el("div", "detail-row tabular");
+          scRow.append(el("span", "k", "Scaling:"));
+          scRow.append(
+            el(
+              "code",
+              "",
+              `${sc.param} (${(sc.sizes || []).join(" -> ")})${parts.length ? `: ${parts.join("; ")}` : ""}`
+            )
+          );
+          kv.append(scRow);
+        }
+        if (res.note) {
+          const noteRow = el("div", "detail-row");
+          noteRow.append(el("span", "k", "Note:"));
+          noteRow.append(el("span", "mono-dim", res.note));
+          kv.append(noteRow);
+        }
+      }
     } else if (r.verdict === "UNVERIFIABLE") {
       const rRow = el("div", "detail-row");
       rRow.append(el("span", "k", "Reason:"));
@@ -584,6 +747,14 @@ function validateReceiptClient(data) {
     else if (r.verdict === "NO_DIVERGENCE_FOUND") counts.no_divergence_found += 1;
     else if (r.verdict === "UNVERIFIABLE") counts.unverifiable += 1;
     if (r.status === "skipped") counts.skipped += 1;
+    if (r.resources !== undefined && r.resources !== null) {
+      if (typeof r.resources !== "object" || Array.isArray(r.resources)) {
+        throw new Error("result.resources must be null or an object");
+      }
+      if (r.verdict !== "NO_DIVERGENCE_FOUND") {
+        throw new Error("result.resources is only allowed when verdict is NO_DIVERGENCE_FOUND");
+      }
+    }
   }
   const t = data.totals || {};
   for (const key of Object.keys(counts)) {
@@ -641,7 +812,10 @@ function renderActiveScenario({ animate = false } = {}) {
   document.getElementById("pr-number").textContent = spec.number;
   document.getElementById("pr-branch").textContent = spec.branch;
   document.getElementById("pr-title").textContent = spec.title;
-  document.getElementById("pr-link").href = spec.url;
+  const prLink = document.getElementById("pr-link");
+  prLink.href = spec.url;
+  prLink.textContent = spec.linkLabel || "Open PR ->";
+  document.getElementById("diff-filename").textContent = spec.filename || "demo/sample_pkg/textkit.py";
   document.getElementById("pr-unit-tests").textContent = spec.unitTests;
   document.getElementById("pr-timing").textContent = spec.timing;
   document.getElementById("comment-meta").textContent = spec.commentMeta;
@@ -775,6 +949,15 @@ function wireEvents() {
     document.getElementById("custom-json-input").value = JSON.stringify(receipts.pr1, null, 2);
     runCustomValidation();
   });
+
+  const loadResourceBtn = document.getElementById("load-resource-json");
+  if (loadResourceBtn) {
+    loadResourceBtn.addEventListener("click", () => {
+      if (!receipts.resources) return;
+      document.getElementById("custom-json-input").value = JSON.stringify(receipts.resources, null, 2);
+      runCustomValidation();
+    });
+  }
 
   document.getElementById("render-custom-btn").addEventListener("click", runCustomValidation);
   window.addEventListener("resize", () => syncTabClip(true));
