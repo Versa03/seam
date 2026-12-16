@@ -39,7 +39,7 @@ Functions whose AST did not change (comments, docstrings, or formatting only) re
 Requires Python 3.11 or newer and `git`. Runtime dependencies are `hypothesis` and `coverage` only.
 
 ```bash
-pip install "git+https://github.com/Versa03/review-receipts.git"
+pip install "git+https://github.com/Versa03/seam.git"
 ```
 
 For local development with `uv`:

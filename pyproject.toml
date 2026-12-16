@@ -23,9 +23,9 @@ dependencies = ["hypothesis>=6.100", "coverage>=7.4"]
 dev = ["pytest>=8", "psutil>=5.9"]
 
 [project.urls]
-Homepage = "https://github.com/Versa03/review-receipts"
-Repository = "https://github.com/Versa03/review-receipts"
-Issues = "https://github.com/Versa03/review-receipts/issues"
+Homepage = "https://github.com/Versa03/seam"
+Repository = "https://github.com/Versa03/seam"
+Issues = "https://github.com/Versa03/seam/issues"
 
 [project.scripts]
 seam = "seam_diff.cli:main"
