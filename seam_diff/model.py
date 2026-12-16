@@ -148,6 +148,52 @@ class Coverage:
 
 
 @dataclass(frozen=True)
+class ScalingPoint:
+    size: int
+    old_peak_mem_bytes: int
+    new_peak_mem_bytes: int
+    old_cpu_us: float
+    new_cpu_us: float
+
+
+@dataclass(frozen=True)
+class ScalingProbe:
+    param: str
+    sizes: tuple[int, ...]
+    points: tuple[ScalingPoint, ...]
+    old_cpu_growth: float | None = None
+    new_cpu_growth: float | None = None
+    old_mem_growth: float | None = None
+    new_mem_growth: float | None = None
+    scaling_regression: bool = False
+
+
+@dataclass(frozen=True)
+class ResourceProfile:
+    samples_profiled: int
+    old_peak_mem_bytes: int
+    new_peak_mem_bytes: int
+    mem_ratio: float | None
+    mem_regression: bool
+    old_cpu_median_us: float
+    new_cpu_median_us: float
+    cpu_ratio: float | None
+    cpu_regression: bool
+    old_cpu_iqr_us: float | None = None
+    new_cpu_iqr_us: float | None = None
+    scaling: ScalingProbe | None = None
+    note: str | None = None
+
+    @property
+    def has_regression(self) -> bool:
+        return (
+            self.mem_regression
+            or self.cpu_regression
+            or (self.scaling is not None and self.scaling.scaling_regression)
+        )
+
+
+@dataclass(frozen=True)
 class FunctionResult:
     pair: FunctionPair
     verdict: Verdict | None  # None only for status "skipped" and "new"
@@ -160,6 +206,7 @@ class FunctionResult:
     strategy: Strategy | None = None
     divergence: Divergence | None = None
     purity: PurityReport | None = None
+    resources: ResourceProfile | None = None
     repro: str | None = None
     elapsed_s: float = 0.0
 
@@ -188,6 +235,13 @@ class Config:
     probe_examples: int = 200
     synth_reasoning_effort: str | None = "none"  # sent to the router; see docs/CONTRACTS.md 11.1
     cache_dir: str = ".seam-cache"  # relative to the repo root
+    profile_resources: bool = True
+    mem_regression_ratio: float = 3.0
+    cpu_regression_ratio: float = 5.0
+    min_mem_delta_bytes: int = 65536
+    min_cpu_us: float = 500.0
+    fail_on_resource_regression: bool = False
+    profile_budget_s: float = 3.0
 
     def public(self) -> dict[str, Any]:
         """The config subset written into receipt.json."""
