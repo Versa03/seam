@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -310,6 +312,17 @@ def _meta_script() -> str:
     return _extract_python(step["run"])
 
 
+def _download_script() -> str:
+    steps = _steps(_parse_yaml(PUBLISH))
+    return _extract_python(_step_by_id(steps, "download")["run"])
+
+
+def _publish_head_flag_script() -> str:
+    steps = _steps(_parse_yaml(PUBLISH))
+    step = next(s for s in steps if s.get("name") == "Publish receipt")
+    return _extract_python(step["run"])
+
+
 class _Handler(BaseHTTPRequestHandler):
     routes: dict[str, dict] = {}
 
@@ -517,7 +530,9 @@ def test_check_installs_seam_and_target_dependencies():
     assert seam_step["env"]["SEAM_INSTALL_SPEC"] == "${{ vars.SEAM_INSTALL_SPEC }}"
     assert seam_step["env"]["SEAM_WHEEL_RELEASE"] == "${{ vars.SEAM_WHEEL_RELEASE }}"
     assert "gh release download" in seam_step["run"]
-    assert "seam-diff" in seam_step["run"]
+    assert "git+https://github.com/Versa03/review-receipts.git" in seam_step["run"]
+    assert '-- "$seam_spec"' in seam_step["run"]
+    assert '-- "$SEAM_WHEEL_RELEASE"' in seam_step["run"]
     assert "uv venv .seam-venv" in seam_step["run"]
     target = next(step for step in steps if step.get("name") == "Install target repository dependencies")
     assert "seam.toml" in target["run"]
@@ -525,6 +540,9 @@ def test_check_installs_seam_and_target_dependencies():
     assert "setup.py" in target["run"]
     assert "-e ." in target["run"]
     assert ".seam-venv/bin/python" in target["run"]
+    assert "set -f" in target["run"]
+    assert "set +f" in target["run"]
+    assert "-- $install_spec" in target["run"]
 
 
 def test_check_cache_check_exit_codes_and_artifact():
@@ -754,7 +772,9 @@ def test_publish_installs_only_seam_and_runs_publish_command():
     assert install["env"]["SEAM_INSTALL_SPEC"] == "${{ vars.SEAM_INSTALL_SPEC }}"
     assert install["env"]["SEAM_WHEEL_RELEASE"] == "${{ vars.SEAM_WHEEL_RELEASE }}"
     assert "gh release download" in install["run"]
-    assert "seam-diff" in install["run"]
+    assert "git+https://github.com/Versa03/review-receipts.git" in install["run"]
+    assert '-- "$seam_spec"' in install["run"]
+    assert '-- "$SEAM_WHEEL_RELEASE"' in install["run"]
     assert ".seam-venv" in install["run"]
     publish = next(step for step in steps if step.get("name") == "Publish receipt")
     env = publish["env"]
@@ -774,12 +794,195 @@ def test_publish_installs_only_seam_and_runs_publish_command():
     assert ".seam-venv/bin/seam" in script
 
 
+def _write_artifact(path: Path, members: list[tuple[str, bytes, int]]) -> None:
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data, mode in members:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (mode & 0xFFFF) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, data)
+
+
+def _run_download(tmp_path: Path, members: list[tuple[str, bytes, int]]):
+    archive = tmp_path / ".seam-artifact.zip"
+    _write_artifact(archive, members)
+    return _run_script(_download_script(), {}, tmp_path)
+
+
+def test_publish_download_extracts_only_allowlisted_root_members(tmp_path):
+    regular = stat.S_IFREG | 0o644
+    proc = _run_download(
+        tmp_path,
+        [
+            ("receipt.json", b'{"schema": "seam/v1"}', regular),
+            ("meta.json", b'{"pr_number": 7}', regular),
+            ("receipt.md", b"# receipt", regular),
+            ("extra.txt", b"ignored", regular),
+        ],
+    )
+    assert proc.returncode == 0, proc.stderr
+    destination = tmp_path / ".seam-artifact"
+    assert (destination / "receipt.json").read_bytes() == b'{"schema": "seam/v1"}'
+    assert (destination / "meta.json").read_bytes() == b'{"pr_number": 7}'
+    assert not (destination / "receipt.md").exists()
+    assert not (destination / "extra.txt").exists()
+
+
+def test_publish_download_rejects_zip_bombs_and_lying_headers(tmp_path):
+    regular = stat.S_IFREG | 0o644
+    proc = _run_download(
+        tmp_path,
+        [
+            ("receipt.json", b"\0" * 2_000_001, regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+    assert not (tmp_path / ".seam-artifact" / "receipt.json").exists()
+
+    proc = _run_download(
+        tmp_path,
+        [
+            ("receipt.json", b"{}", regular),
+            ("meta.json", b"\0" * 65_537, regular),
+        ],
+    )
+    assert proc.returncode != 0
+    assert not (tmp_path / ".seam-artifact" / "meta.json").exists()
+
+    archive = tmp_path / ".seam-artifact.zip"
+    _write_artifact(
+        archive,
+        [
+            ("receipt.json", b"\0" * 2_000_001, regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    raw = bytearray(archive.read_bytes())
+    signature = b"PK\x01\x02"
+    index = raw.find(signature)
+    assert index != -1
+    raw[index + 24:index + 28] = (10).to_bytes(4, "little")
+    archive.write_bytes(bytes(raw))
+    proc = _run_script(_download_script(), {}, tmp_path)
+    assert proc.returncode != 0
+
+
+def test_publish_download_rejects_symlinks_traversal_and_directories(tmp_path):
+    regular = stat.S_IFREG | 0o644
+    link = stat.S_IFLNK | 0o777
+    proc = _run_download(
+        tmp_path,
+        [
+            ("receipt.json", b"{}", link),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+
+    proc = _run_download(
+        tmp_path,
+        [
+            ("../evil", b"{}", regular),
+            ("receipt.json", b"{}", regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+    assert not (tmp_path / "evil").exists()
+
+    proc = _run_download(
+        tmp_path,
+        [
+            ("/abs", b"{}", regular),
+            ("receipt.json", b"{}", regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+
+    proc = _run_download(
+        tmp_path,
+        [
+            ("sub/receipt.json", b"{}", regular),
+            ("receipt.json", b"{}", regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+
+    proc = _run_download(
+        tmp_path,
+        [
+            ("nested/", b"", stat.S_IFDIR | 0o755),
+            ("receipt.json", b"{}", regular),
+            ("meta.json", b"{}", regular),
+        ],
+    )
+    assert proc.returncode != 0
+
+
+def test_publish_download_requires_receipt_and_meta(tmp_path):
+    regular = stat.S_IFREG | 0o644
+    proc = _run_download(tmp_path, [("receipt.json", b"{}", regular)])
+    assert proc.returncode != 0
+    proc = _run_download(tmp_path, [("meta.json", b"{}", regular)])
+    assert proc.returncode != 0
+
+
+def test_publish_head_flag_detection_does_not_confuse_expected_flag(tmp_path):
+    script = _publish_head_flag_script()
+    cases = [
+        ("options:\n  --head-sha SHA\n", "--head-sha"),
+        ("options:\n  --expected-head-sha SHA\n", "--expected-head-sha"),
+        ("options:\n  --expected-head-sha SHA\n  --head-sha SHA\n", "--expected-head-sha"),
+        ("options:\n  --unrelated SHA\n", "--head-sha"),
+        ("", "--head-sha"),
+    ]
+    for help_text, expected in cases:
+        proc = _run_script(script, {"HELP_TEXT": help_text}, tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == expected, help_text
+
+
+def test_publish_resolve_rejects_invalid_pr_numbers(tmp_path):
+    script = _resolve_script()
+    head_sha = "c" * 40
+    (tmp_path / ".seam-artifact").mkdir()
+    base_env = {
+        "REPO": "o/r",
+        "GITHUB_TOKEN": "secret-token-value",
+        "EVENT_HEAD_SHA": head_sha,
+        "EVENT_PR_NUMBER": "",
+        "GITHUB_API_URL": "http://127.0.0.1:1",
+    }
+    for bad in (True, 0, -1, "7"):
+        meta = {"pr_number": bad, "base_sha": "a" * 40, "head_sha": head_sha, "repo": "o/r"}
+        (tmp_path / ".seam-artifact" / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        out = tmp_path / "out.txt"
+        out.write_text("", encoding="utf-8")
+        proc = _run_script(script, {**base_env, "GITHUB_OUTPUT": str(out)}, tmp_path)
+        assert proc.returncode != 0, bad
+        assert _outputs(out) == {}
+    meta = {"pr_number": 7, "base_sha": "a" * 40, "head_sha": head_sha, "repo": "o/r"}
+    (tmp_path / ".seam-artifact" / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    for bad_event in ("0", "-1", "abc"):
+        out = tmp_path / "out.txt"
+        out.write_text("", encoding="utf-8")
+        proc = _run_script(
+            script,
+            {**base_env, "EVENT_PR_NUMBER": bad_event, "GITHUB_OUTPUT": str(out)},
+            tmp_path,
+        )
+        assert proc.returncode != 0, bad_event
+        assert _outputs(out) == {}
+
+
 def test_action_and_workflow_files_have_no_banned_words_or_long_dashes():
     files = [CI, CHECK, PUBLISH, README]
     for path in files:
         text = path.read_text(encoding="utf-8")
         hits = [line for line in text.splitlines() if BANNED.search(line)]
         assert hits == [], f"{path.name}: {hits}"
-    readme = README.read_text(encoding="utf-8")
-    assert "\u2014" not in readme
-    assert "\u2013" not in readme
+        assert "\u2014" not in text, path.name
+        assert "\u2013" not in text, path.name

@@ -48,25 +48,48 @@ jobs:
           gh api "repos/$REPO/actions/artifacts/$artifact_id/zip" > .seam-artifact.zip
           python3 - <<'PY'
           import os
+          import stat
           import zipfile
+          from pathlib import Path
 
           archive = ".seam-artifact.zip"
-          destination = ".seam-artifact"
+          destination = Path(".seam-artifact")
+          limits = {"receipt.json": 2_000_000, "meta.json": 65_536}
+
           with zipfile.ZipFile(archive) as zf:
               infos = zf.infolist()
               if len(infos) > 50:
                   raise SystemExit("artifact has too many files")
-              if sum(info.file_size for info in infos) > 10_000_000:
+              if sum(max(info.file_size, 0) for info in infos) > 10_000_000:
                   raise SystemExit("artifact is too large")
+              extracted = {}
               for info in infos:
-                  name = info.filename.replace("\\", "/")
-                  if name.startswith("/") or ".." in name.split("/"):
-                      raise SystemExit(f"unsafe artifact member: {info.filename}")
-              zf.extractall(destination)
-          if not os.path.isfile(os.path.join(destination, "receipt.json")):
+                  name = info.filename
+                  if not name or "\\" in name or "/" in name or name in (".", ".."):
+                      raise SystemExit(f"unsafe artifact member: {name}")
+                  mode = info.external_attr >> 16
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"symlink artifact member: {name}")
+                  if info.is_dir():
+                      raise SystemExit(f"directory artifact member: {name}")
+                  if mode and not stat.S_ISREG(mode):
+                      raise SystemExit(f"non-regular artifact member: {name}")
+                  if name not in limits:
+                      continue
+                  if name in extracted:
+                      raise SystemExit(f"duplicate artifact member: {name}")
+                  with zf.open(info, "r") as handle:
+                      data = handle.read(limits[name] + 1)
+                  if len(data) > limits[name]:
+                      raise SystemExit(f"artifact member exceeds size limit: {name}")
+                  extracted[name] = data
+          if "receipt.json" not in extracted:
               raise SystemExit("artifact is missing receipt.json")
-          if not os.path.isfile(os.path.join(destination, "meta.json")):
+          if "meta.json" not in extracted:
               raise SystemExit("artifact is missing meta.json")
+          destination.mkdir(parents=True, exist_ok=True)
+          for name, data in extracted.items():
+              (destination / name).write_bytes(data)
           PY
           echo "found=true" >> "$GITHUB_OUTPUT"
 
@@ -110,11 +133,13 @@ jobs:
                   pr_number = int(event_pr)
               except ValueError:
                   raise SystemExit("workflow_run pull request number is not an integer")
+              if pr_number <= 0:
+                  raise SystemExit("workflow_run pull request number must be positive")
           else:
-              try:
-                  pr_number = int(meta.get("pr_number"))
-              except (TypeError, ValueError):
+              raw_pr = meta.get("pr_number")
+              if isinstance(raw_pr, bool) or not isinstance(raw_pr, int) or raw_pr <= 0:
                   raise SystemExit("meta.json pr_number is missing or invalid")
+              pr_number = raw_pr
 
           url = f"{api_url}/repos/{repo}/pulls/{pr_number}"
           request = urllib.request.Request(
@@ -186,11 +211,11 @@ jobs:
           if [ -n "${SEAM_WHEEL_RELEASE:-}" ]; then
             mkdir -p .seam-dist
             wheel_repo="${SEAM_WHEEL_REPO:-$GITHUB_REPOSITORY}"
-            gh release download "$SEAM_WHEEL_RELEASE" --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist
+            gh release download --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist -- "$SEAM_WHEEL_RELEASE"
             uv pip install --python .seam-venv/bin/python .seam-dist/*.whl
           else
-            seam_spec="${SEAM_INSTALL_SPEC:-seam-diff}"
-            uv pip install --python .seam-venv/bin/python "$seam_spec"
+            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/review-receipts.git}"
+            uv pip install --python .seam-venv/bin/python -- "$seam_spec"
           fi
 
       - name: Publish receipt
@@ -207,13 +232,21 @@ jobs:
         run: |
           set -euo pipefail
           args=(publish --receipt .seam-artifact/receipt.json --repo "$REPO" --pr "$PR_NUMBER" --artifact-url "$ARTIFACT_URL")
-          if .seam-venv/bin/seam publish --help 2>/dev/null | grep -q -- "--head-sha"; then
-            args+=(--head-sha "$HEAD_SHA")
-          elif .seam-venv/bin/seam publish --help 2>/dev/null | grep -q -- "--expected-head-sha"; then
-            args+=(--expected-head-sha "$HEAD_SHA")
-          else
-            args+=(--head-sha "$HEAD_SHA")
-          fi
+          help_text="$(.seam-venv/bin/seam publish --help 2>/dev/null || true)"
+          head_flag="$(HELP_TEXT="$help_text" python3 - <<'PY'
+          import os
+          import re
+
+          help_text = os.environ.get("HELP_TEXT", "")
+          if re.search(r"(^|[\s,])--expected-head-sha([\s,=]|$)", help_text):
+              print("--expected-head-sha")
+          elif re.search(r"(^|[\s,])--head-sha([\s,=]|$)", help_text):
+              print("--head-sha")
+          else:
+              print("--head-sha")
+          PY
+          )"
+          args+=("$head_flag" "$HEAD_SHA")
           if [ "$FAIL_ON_DIVERGENCE" = "true" ]; then
             args+=(--fail-on-divergence)
           fi

@@ -12,7 +12,7 @@ Two GitHub Actions workflows that post a behavior receipt on refactor pull reque
 1. Copy `seam-check.yml` and `seam-publish.yml` into `.github/workflows/` in the target repository.
 2. Add a `seam.toml` at the repository root when the repository needs custom settings.
 3. Optional repository variables:
-   - `SEAM_INSTALL_SPEC`: pip install spec for seam-diff. Default `seam-diff`.
+   - `SEAM_INSTALL_SPEC`: pip install spec for seam-diff. Default `git+https://github.com/Versa03/review-receipts.git`.
    - `SEAM_WHEEL_RELEASE`: release tag with a seam-diff wheel. When set, Workflow A and Workflow B download the wheel with `gh release download`.
    - `SEAM_WHEEL_REPO`: repository that holds the release. Default is the current repository.
 4. Optional secret `FIREWORKS_API_KEY`: enables strategy synthesis for unannotated parameters. Fork pull requests receive an empty value and fall back to annotations and the strategy cache.

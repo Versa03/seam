@@ -130,11 +130,11 @@ jobs:
           if [ -n "${SEAM_WHEEL_RELEASE:-}" ]; then
             mkdir -p .seam-dist
             wheel_repo="${SEAM_WHEEL_REPO:-$GITHUB_REPOSITORY}"
-            gh release download "$SEAM_WHEEL_RELEASE" --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist
+            gh release download --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist -- "$SEAM_WHEEL_RELEASE"
             uv pip install --python .seam-venv/bin/python .seam-dist/*.whl
           else
-            seam_spec="${SEAM_INSTALL_SPEC:-seam-diff}"
-            uv pip install --python .seam-venv/bin/python "$seam_spec"
+            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/review-receipts.git}"
+            uv pip install --python .seam-venv/bin/python -- "$seam_spec"
           fi
 
       - name: Install target repository dependencies
@@ -155,8 +155,10 @@ jobs:
           PY
           )"
           if [ -n "$install_spec" ]; then
+            set -f
             # shellcheck disable=SC2086
-            uv pip install --python .seam-venv/bin/python $install_spec
+            uv pip install --python .seam-venv/bin/python -- $install_spec
+            set +f
           elif [ -f pyproject.toml ] || [ -f setup.py ]; then
             uv pip install --python .seam-venv/bin/python -e .
           fi
