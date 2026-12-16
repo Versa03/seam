@@ -6,23 +6,31 @@ import html
 import json
 import keyword
 import math
-from typing import Any
+import re
+from typing import Any, NoReturn
 
 from seam_diff.codec import canon_repr, decode
 from seam_diff.model import (
     DISCLAIMER,
     REASON_TEXT,
     SCHEMA,
+    Config,
     Coverage,
     Divergence,
+    FunctionPair,
     FunctionResult,
     Observation,
+    PurityFlag,
+    PurityReport,
+    Reason,
     Receipt,
     Strategy,
+    UnreachedBranch,
     Verdict,
     module_name,
 )
 
+MARKER = "<!-- seam:v1 -->"
 MAX_VALUE_CHARS = 200
 MAX_DETAIL_RESULTS = 30
 MAX_BODY_CHARS = 60_000
@@ -150,6 +158,583 @@ def from_json(text: str) -> dict[str, Any]:
     return data
 
 
+# ------------------------------------------------------------- strict validation
+
+
+class ReceiptValidationError(ValueError):
+    pass
+
+
+MAX_RESULTS = 500
+MAX_ENCODED_DEPTH = 32
+MAX_ENCODED_NODES = 100_000
+MAX_ENCODED_STRING = 100_000
+MAX_COLLECTION_ITEMS = 10_000
+
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+
+_TOP_KEYS = frozenset(
+    {
+        "schema",
+        "tool_version",
+        "repo",
+        "base_sha",
+        "head_sha",
+        "seed",
+        "config",
+        "totals",
+        "results",
+        "started_at",
+        "elapsed_s",
+    }
+)
+_CONFIG_KEYS = frozenset({"max_examples", "time_budget_s", "timeout_s", "float_tol", "compare_messages"})
+_TOTAL_KEYS = frozenset({"divergence", "no_divergence_found", "unverifiable", "skipped"})
+_RESULT_KEYS = frozenset(
+    {
+        "id",
+        "path",
+        "old_path",
+        "qualname",
+        "status",
+        "verdict",
+        "reason",
+        "detail",
+        "inputs_run",
+        "inputs_rejected",
+        "inconclusive",
+        "coverage",
+        "strategy",
+        "divergence",
+        "repro",
+        "elapsed_s",
+        "queued_via",
+        "purity_flags",
+    }
+)
+_COVERAGE_KEYS = frozenset({"old_branch_pct", "new_branch_pct", "old_unreached", "tests_branch_pct"})
+_UNREACHED_KEYS = frozenset({"line", "cond"})
+_STRATEGY_KEYS = frozenset({"source", "expr", "model", "rounds", "rejection_rate", "cache_key"})
+_DIVERGENCE_KEYS = frozenset({"args_repr", "kwargs_repr", "args_encoded", "field", "old", "new", "shrunk"})
+_OBS_KEYS = frozenset({"kind", "value_repr", "exc_type", "exc_msg", "mutated_repr", "io_event"})
+_PURITY_FLAG_KEYS = frozenset({"code", "side", "line", "detail"})
+
+_STATUSES = frozenset({"modified", "moved", "new", "deleted", "skipped"})
+_NO_VERDICT_STATUSES = frozenset({"skipped", "new", "deleted"})
+_VERDICTS = frozenset(v.value for v in Verdict)
+_REASONS = frozenset(r.value for r in Reason)
+_STRATEGY_SOURCES = frozenset({"from_type", "override", "mixed", "model"})
+_DIVERGENCE_FIELDS = frozenset({"kind", "exc_type", "message", "value", "mutation"})
+_OBS_KINDS = frozenset({"return", "raise", "timeout", "crash", "io"})
+_PURITY_CODES = frozenset({Reason.IO_STATIC.value, Reason.TIME_OR_RANDOM.value, Reason.GLOBAL_STATE.value})
+
+
+def _fail(message: str) -> NoReturn:
+    raise ReceiptValidationError(message)
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return False
+
+
+def _require_dict(value: Any, where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        _fail(f"{where} must be an object")
+    return value
+
+
+def _describe_key(key: Any) -> str:
+    if isinstance(key, str):
+        return repr(key)
+    return f"<{type(key).__name__}>"
+
+
+def _check_exact_keys(obj: dict[Any, Any], expected: frozenset[str], where: str) -> None:
+    keys = set(obj.keys())
+    missing = sorted(expected - keys)
+    extra = sorted(_describe_key(key) for key in keys - expected)
+    if missing:
+        _fail(f"{where} is missing key(s): {', '.join(missing)}")
+    if extra:
+        _fail(f"{where} has unknown key(s): {', '.join(extra)}")
+
+
+def _require_str(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    non_empty: bool = False,
+    max_len: int | None = None,
+) -> str:
+    value = obj.get(key)
+    if not isinstance(value, str):
+        _fail(f"{where}.{key} must be a string")
+    if non_empty and not value:
+        _fail(f"{where}.{key} must not be empty")
+    if max_len is not None and len(value) > max_len:
+        _fail(f"{where}.{key} exceeds {max_len} characters")
+    return value
+
+
+def _optional_str(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    non_empty: bool = False,
+) -> str | None:
+    value = obj.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        _fail(f"{where}.{key} must be null or a string")
+    if non_empty and not value:
+        _fail(f"{where}.{key} must not be empty")
+    return value
+
+
+def _require_bool(obj: dict[str, Any], key: str, where: str) -> bool:
+    value = obj.get(key)
+    if not isinstance(value, bool):
+        _fail(f"{where}.{key} must be a boolean")
+    return value
+
+
+def _require_int(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    min_value: int | None = None,
+) -> int:
+    value = obj.get(key)
+    if not _is_int(value):
+        _fail(f"{where}.{key} must be an integer")
+    if min_value is not None and value < min_value:
+        _fail(f"{where}.{key} must be >= {min_value}")
+    return value
+
+
+def _require_number(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    min_value: float | None = None,
+    max_value: float | None = None,
+) -> float | int:
+    value = obj.get(key)
+    if not _is_finite_number(value):
+        _fail(f"{where}.{key} must be a finite number")
+    if min_value is not None and value < min_value:
+        _fail(f"{where}.{key} must be >= {min_value}")
+    if max_value is not None and value > max_value:
+        _fail(f"{where}.{key} must be <= {max_value}")
+    return value
+
+
+def _validate_config(value: Any) -> None:
+    cfg = _require_dict(value, "config")
+    _check_exact_keys(cfg, _CONFIG_KEYS, "config")
+    _require_int(cfg, "max_examples", "config", min_value=0)
+    _require_number(cfg, "time_budget_s", "config", min_value=0)
+    _require_number(cfg, "timeout_s", "config", min_value=0)
+    tol = cfg.get("float_tol")
+    if tol is not None:
+        if not _is_finite_number(tol):
+            _fail("config.float_tol must be null or a finite number")
+        if tol < 0:
+            _fail("config.float_tol must be >= 0")
+    _require_bool(cfg, "compare_messages", "config")
+
+
+def _validate_encoded(value: Any) -> None:
+    budget = [MAX_ENCODED_NODES]
+
+    def walk(node: Any, depth: int) -> None:
+        budget[0] -= 1
+        if budget[0] < 0:
+            _fail("divergence.args_encoded is too large")
+        if depth > MAX_ENCODED_DEPTH:
+            _fail(f"divergence.args_encoded is nested deeper than {MAX_ENCODED_DEPTH} levels")
+        if node is None or isinstance(node, bool):
+            return
+        if isinstance(node, str):
+            if len(node) > MAX_ENCODED_STRING:
+                _fail("divergence.args_encoded contains an oversized string")
+            return
+        if _is_int(node):
+            return
+        if isinstance(node, float):
+            if not math.isfinite(node):
+                _fail("divergence.args_encoded contains a non-finite number")
+            return
+        if isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+            return
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    _fail("divergence.args_encoded object keys must be strings")
+                if len(key) > MAX_ENCODED_STRING:
+                    _fail("divergence.args_encoded contains an oversized key")
+                walk(item, depth + 1)
+            return
+        _fail("divergence.args_encoded must contain only JSON values")
+
+    walk(value, 1)
+
+
+def _validate_observation(value: Any, where: str) -> None:
+    obs = _require_dict(value, where)
+    _check_exact_keys(obs, _OBS_KEYS, where)
+    kind = obs.get("kind")
+    if not isinstance(kind, str) or kind not in _OBS_KINDS:
+        _fail(f"{where}.kind is invalid")
+    for key in ("value_repr", "exc_type", "exc_msg", "mutated_repr", "io_event"):
+        _optional_str(obs, key, where)
+
+
+def _validate_coverage(value: Any, where: str) -> None:
+    cov = _require_dict(value, where)
+    _check_exact_keys(cov, _COVERAGE_KEYS, where)
+    for key in ("old_branch_pct", "new_branch_pct", "tests_branch_pct"):
+        pct = cov.get(key)
+        if pct is None:
+            continue
+        if not _is_finite_number(pct):
+            _fail(f"{where}.{key} must be null or a finite number")
+        if pct < 0 or pct > 100:
+            _fail(f"{where}.{key} must be between 0 and 100")
+    unreached = cov.get("old_unreached")
+    if not isinstance(unreached, list):
+        _fail(f"{where}.old_unreached must be a list")
+    if len(unreached) > MAX_COLLECTION_ITEMS:
+        _fail(f"{where}.old_unreached has too many entries")
+    for index, item in enumerate(unreached):
+        item_where = f"{where}.old_unreached[{index}]"
+        entry = _require_dict(item, item_where)
+        _check_exact_keys(entry, _UNREACHED_KEYS, item_where)
+        _require_int(entry, "line", item_where, min_value=1)
+        _require_str(entry, "cond", item_where)
+
+
+def _validate_strategy(value: Any, where: str) -> None:
+    strategy = _require_dict(value, where)
+    _check_exact_keys(strategy, _STRATEGY_KEYS, where)
+    source = strategy.get("source")
+    if not isinstance(source, str) or source not in _STRATEGY_SOURCES:
+        _fail(f"{where}.source is invalid")
+    _require_str(strategy, "expr", where)
+    _optional_str(strategy, "model", where)
+    _require_int(strategy, "rounds", where, min_value=0)
+    rate = strategy.get("rejection_rate")
+    if rate is not None:
+        if not _is_finite_number(rate):
+            _fail(f"{where}.rejection_rate must be null or a finite number")
+        if rate < 0 or rate > 1:
+            _fail(f"{where}.rejection_rate must be between 0 and 1")
+    _optional_str(strategy, "cache_key", where)
+
+
+def _validate_divergence(value: Any, where: str) -> None:
+    div = _require_dict(value, where)
+    _check_exact_keys(div, _DIVERGENCE_KEYS, where)
+    args_repr = div.get("args_repr")
+    if not isinstance(args_repr, list):
+        _fail(f"{where}.args_repr must be a list")
+    if len(args_repr) > MAX_COLLECTION_ITEMS:
+        _fail(f"{where}.args_repr has too many entries")
+    for index, item in enumerate(args_repr):
+        if not isinstance(item, str):
+            _fail(f"{where}.args_repr[{index}] must be a string")
+    kwargs_repr = div.get("kwargs_repr")
+    if not isinstance(kwargs_repr, dict):
+        _fail(f"{where}.kwargs_repr must be an object")
+    if len(kwargs_repr) > MAX_COLLECTION_ITEMS:
+        _fail(f"{where}.kwargs_repr has too many entries")
+    for key, item in kwargs_repr.items():
+        if not isinstance(key, str):
+            _fail(f"{where}.kwargs_repr keys must be strings")
+        if not isinstance(item, str):
+            _fail(f"{where}.kwargs_repr[{key!r}] must be a string")
+    _validate_encoded(div.get("args_encoded"))
+    field = div.get("field")
+    if not isinstance(field, str) or field not in _DIVERGENCE_FIELDS:
+        _fail(f"{where}.field is invalid")
+    _validate_observation(div.get("old"), f"{where}.old")
+    _validate_observation(div.get("new"), f"{where}.new")
+    _require_bool(div, "shrunk", where)
+
+
+def _validate_purity_flags(value: Any, where: str) -> None:
+    if not isinstance(value, list):
+        _fail(f"{where} must be a list")
+    if len(value) > MAX_COLLECTION_ITEMS:
+        _fail(f"{where} has too many entries")
+    for index, item in enumerate(value):
+        flag_where = f"{where}[{index}]"
+        flag = _require_dict(item, flag_where)
+        _check_exact_keys(flag, _PURITY_FLAG_KEYS, flag_where)
+        code = flag.get("code")
+        if not isinstance(code, str) or code not in _PURITY_CODES:
+            _fail(f"{flag_where}.code is invalid")
+        side = flag.get("side")
+        if not isinstance(side, str) or side not in ("old", "new"):
+            _fail(f"{flag_where}.side is invalid")
+        _require_int(flag, "line", flag_where, min_value=1)
+        _require_str(flag, "detail", flag_where)
+
+
+def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
+    where = f"results[{index}]"
+    result = _require_dict(value, where)
+    _check_exact_keys(result, _RESULT_KEYS, where)
+    _require_str(result, "id", where, non_empty=True)
+    _require_str(result, "path", where, non_empty=True)
+    _optional_str(result, "old_path", where, non_empty=True)
+    _require_str(result, "qualname", where, non_empty=True)
+    status = result.get("status")
+    if not isinstance(status, str) or status not in _STATUSES:
+        _fail(f"{where}.status is invalid")
+    verdict = result.get("verdict")
+    if verdict is not None and (not isinstance(verdict, str) or verdict not in _VERDICTS):
+        _fail(f"{where}.verdict is invalid")
+    reason = result.get("reason")
+    if reason is not None and (not isinstance(reason, str) or reason not in _REASONS):
+        _fail(f"{where}.reason is invalid")
+    _optional_str(result, "detail", where)
+    for key in ("inputs_run", "inputs_rejected", "inconclusive"):
+        _require_int(result, key, where, min_value=0)
+    coverage = result.get("coverage")
+    if coverage is not None:
+        _validate_coverage(coverage, f"{where}.coverage")
+    strategy = result.get("strategy")
+    if strategy is not None:
+        _validate_strategy(strategy, f"{where}.strategy")
+    divergence = result.get("divergence")
+    if divergence is not None:
+        _validate_divergence(divergence, f"{where}.divergence")
+    _optional_str(result, "repro", where)
+    _require_number(result, "elapsed_s", where, min_value=0)
+    _optional_str(result, "queued_via", where, non_empty=True)
+    _validate_purity_flags(result.get("purity_flags"), f"{where}.purity_flags")
+
+    if status in _NO_VERDICT_STATUSES and verdict is not None:
+        _fail(f"{where}.verdict must be null when status is {status!r}")
+    if status not in _NO_VERDICT_STATUSES and verdict is None:
+        _fail(f"{where}.verdict must be set when status is {status!r}")
+    if verdict == Verdict.UNVERIFIABLE.value:
+        if reason is None:
+            _fail(f"{where}.reason must be set when verdict is UNVERIFIABLE")
+    elif reason is not None:
+        _fail(f"{where}.reason must be null unless verdict is UNVERIFIABLE")
+    if divergence is not None and verdict != Verdict.DIVERGENCE.value:
+        _fail(f"{where}.divergence is only allowed when verdict is DIVERGENCE")
+    return status, verdict
+
+
+def _validate_receipt(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        _fail("receipt must be a JSON object")
+    _check_exact_keys(data, _TOP_KEYS, "receipt")
+    schema = data.get("schema")
+    if not isinstance(schema, str) or schema != SCHEMA:
+        _fail(f"receipt.schema must equal {SCHEMA!r}")
+    _require_str(data, "tool_version", "receipt", non_empty=True, max_len=64)
+    _require_str(data, "repo", "receipt", non_empty=True, max_len=200)
+    for key in ("base_sha", "head_sha"):
+        sha = data.get(key)
+        if not isinstance(sha, str) or _SHA_RE.fullmatch(sha) is None:
+            _fail(f"receipt.{key} must be 7-64 hexadecimal characters")
+    _require_int(data, "seed", "receipt")
+    _validate_config(data.get("config"))
+    totals = _require_dict(data.get("totals"), "totals")
+    _check_exact_keys(totals, _TOTAL_KEYS, "totals")
+    total_values = {key: _require_int(totals, key, "totals", min_value=0) for key in _TOTAL_KEYS}
+    results = data.get("results")
+    if not isinstance(results, list):
+        _fail("receipt.results must be a list")
+    if len(results) > MAX_RESULTS:
+        _fail(f"receipt.results must have at most {MAX_RESULTS} entries")
+    counts = {"divergence": 0, "no_divergence_found": 0, "unverifiable": 0, "skipped": 0}
+    for index, item in enumerate(results):
+        status, verdict = _validate_result(item, index)
+        if status == "skipped":
+            counts["skipped"] += 1
+        if verdict == Verdict.DIVERGENCE.value:
+            counts["divergence"] += 1
+        elif verdict == Verdict.NO_DIVERGENCE_FOUND.value:
+            counts["no_divergence_found"] += 1
+        elif verdict == Verdict.UNVERIFIABLE.value:
+            counts["unverifiable"] += 1
+    if total_values != counts:
+        _fail("receipt.totals does not match the counts in receipt.results")
+    _require_str(data, "started_at", "receipt", max_len=64)
+    _require_number(data, "elapsed_s", "receipt", min_value=0)
+    return data
+
+
+def validate_receipt_dict(data: Any) -> dict[str, Any]:
+    try:
+        return _validate_receipt(data)
+    except ReceiptValidationError:
+        raise
+    except (KeyError, TypeError, ValueError, RecursionError, OverflowError, IndexError, AttributeError) as exc:
+        raise ReceiptValidationError(f"invalid receipt: {type(exc).__name__}") from None
+
+
+def _reject_json_constant(token: str) -> NoReturn:
+    _fail(f"invalid JSON constant: {token}")
+
+
+def validate_receipt_json(text: str, *, max_bytes: int = 2_000_000) -> dict[str, Any]:
+    if not isinstance(text, str):
+        _fail("receipt JSON must be a string")
+    if not _is_int(max_bytes) or max_bytes < 0:
+        _fail("max_bytes must be a non-negative integer")
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError:
+        _fail("receipt JSON is not valid Unicode")
+    if len(raw) > max_bytes:
+        _fail(f"receipt JSON exceeds {max_bytes} bytes")
+    try:
+        parsed = json.loads(text, parse_constant=_reject_json_constant)
+    except ReceiptValidationError:
+        raise
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ReceiptValidationError(f"invalid receipt JSON: {type(exc).__name__}") from None
+    return validate_receipt_dict(parsed)
+
+
+def _observation_from_dict(obs: dict[str, Any]) -> Observation:
+    return Observation(
+        kind=obs["kind"],
+        value_repr=obs["value_repr"],
+        exc_type=obs["exc_type"],
+        exc_msg=obs["exc_msg"],
+        mutated_repr=obs["mutated_repr"],
+        io_event=obs["io_event"],
+    )
+
+
+def _result_from_dict(item: dict[str, Any]) -> FunctionResult:
+    reason = Reason(item["reason"]) if item["reason"] is not None else None
+    verdict = Verdict(item["verdict"]) if item["verdict"] is not None else None
+    qualname = item["qualname"]
+    if "." not in qualname:
+        callable_kind = "function"
+    elif reason == Reason.NEEDS_RECEIVER:
+        callable_kind = "method"
+    else:
+        callable_kind = "staticmethod"
+    pair = FunctionPair(
+        id=item["id"],
+        path=item["path"],
+        old_path=item["old_path"],
+        qualname=qualname,
+        old_src=None,
+        new_src=None,
+        old_span=None,
+        new_span=None,
+        status=item["status"],
+        signature_compat=None,
+        callable_kind=callable_kind,
+        complexity=0,
+        queued_via=item["queued_via"],
+    )
+    coverage = None
+    if item["coverage"] is not None:
+        cov = item["coverage"]
+        coverage = Coverage(
+            old_branch_pct=cov["old_branch_pct"],
+            new_branch_pct=cov["new_branch_pct"],
+            old_unreached=tuple(
+                UnreachedBranch(line=branch["line"], cond=branch["cond"]) for branch in cov["old_unreached"]
+            ),
+            tests_branch_pct=cov["tests_branch_pct"],
+        )
+    strategy = None
+    if item["strategy"] is not None:
+        raw_strategy = item["strategy"]
+        strategy = Strategy(
+            source=raw_strategy["source"],
+            expr=raw_strategy["expr"],
+            model=raw_strategy["model"],
+            rounds=raw_strategy["rounds"],
+            rejection_rate=raw_strategy["rejection_rate"],
+            cache_key=raw_strategy["cache_key"],
+        )
+    divergence = None
+    if item["divergence"] is not None:
+        raw_div = item["divergence"]
+        divergence = Divergence(
+            args_repr=tuple(raw_div["args_repr"]),
+            kwargs_repr=dict(raw_div["kwargs_repr"]),
+            args_encoded=raw_div["args_encoded"],
+            field=raw_div["field"],
+            old=_observation_from_dict(raw_div["old"]),
+            new=_observation_from_dict(raw_div["new"]),
+            shrunk=raw_div["shrunk"],
+        )
+    flags = tuple(
+        PurityFlag(code=Reason(flag["code"]), side=flag["side"], line=flag["line"], detail=flag["detail"])
+        for flag in item["purity_flags"]
+    )
+    purity = PurityReport(static_flags=flags, pure=not flags)
+    return FunctionResult(
+        pair=pair,
+        verdict=verdict,
+        reason=reason,
+        detail=item["detail"],
+        inputs_run=item["inputs_run"],
+        inputs_rejected=item["inputs_rejected"],
+        inconclusive=item["inconclusive"],
+        coverage=coverage,
+        strategy=strategy,
+        divergence=divergence,
+        purity=purity,
+        repro=item["repro"],
+        elapsed_s=item["elapsed_s"],
+    )
+
+
+def receipt_from_dict(data: dict[str, Any]) -> Receipt:
+    validated = validate_receipt_dict(data)
+    config = validated["config"]
+    return Receipt(
+        repo=validated["repo"],
+        base_sha=validated["base_sha"],
+        head_sha=validated["head_sha"],
+        seed=validated["seed"],
+        config=Config(
+            max_examples=config["max_examples"],
+            time_budget_s=config["time_budget_s"],
+            timeout_s=config["timeout_s"],
+            float_tol=config["float_tol"],
+            compare_messages=config["compare_messages"],
+        ),
+        results=tuple(_result_from_dict(item) for item in validated["results"]),
+        started_at=validated["started_at"],
+        elapsed_s=validated["elapsed_s"],
+        schema=validated["schema"],
+        tool_version=validated["tool_version"],
+    )
+
+
 # ------------------------------------------------------------------ snippet text
 
 
@@ -198,14 +783,23 @@ def _short_exc(exc_type: str | None) -> str | None:
     return exc_type.rsplit(".", 1)[-1]
 
 
-def _callable_name(result: FunctionResult) -> str | None:
+def _callable_target(result: FunctionResult) -> tuple[str, str, str] | None:
+    """(import name, call target, test-name stem) for a function or staticmethod."""
     pair = result.pair
-    if pair.callable_kind != "function":
-        return None
     qualname = pair.qualname
-    if not _is_name(qualname):
-        return None
-    return qualname
+    if pair.callable_kind == "function":
+        if not _is_name(qualname):
+            return None
+        return qualname, qualname, qualname
+    if pair.callable_kind == "staticmethod":
+        parts = qualname.split(".")
+        if len(parts) != 2:
+            return None
+        cls, method = parts
+        if not (_is_name(cls) and _is_name(method)):
+            return None
+        return cls, f"{cls}.{method}", method
+    return None
 
 
 def _spread_repr(text: str) -> str:
@@ -270,12 +864,12 @@ def _call_args(args: tuple[str, ...], kwargs: dict[str, str], *, spread: bool) -
     return ", ".join(parts)
 
 
-def _exc_spec(exc_type: str | None, fn: str) -> tuple[str, str | None] | None:
+def _exc_spec(exc_type: str | None, imported_name: str) -> tuple[str, str | None] | None:
     """(exception name, import line or None) for an exception reference; None when it cannot be imported."""
     if not exc_type or "." not in exc_type:
         return None
     module, name = exc_type.rsplit(".", 1)
-    if not _is_dotted_name(module) or not _is_name(name) or name == fn:
+    if not _is_dotted_name(module) or not _is_name(name) or name == imported_name:
         return None
     if module == "builtins":
         return name, None
@@ -326,7 +920,8 @@ def _post_state(text: str | None) -> tuple[list[Any], dict[Any, Any]] | None:
 
 
 def _return_snippet(
-    fn: str,
+    test_stem: str,
+    imported_name: str,
     module: str,
     call: str,
     div: Divergence,
@@ -336,7 +931,7 @@ def _return_snippet(
     old_text = div.old.value_repr
     if old_text is None:
         return None
-    imports = [f"from {module} import {fn}"]
+    imports = [f"from {module} import {imported_name}"]
     if _is_nan_repr(old_text):
         imports.insert(0, "import math")
         body = [f"    _seam_result = {call}", "    assert math.isnan(_seam_result)"]
@@ -352,25 +947,26 @@ def _return_snippet(
         body = [f"    _seam_result = {call}", f"    assert _seam_result == {_render(old_text, spread)}"]
         body.extend(extra_lines)
     header = "\n".join(imports)
-    return f"{header}\n\n\ndef test_{fn}_keeps_old_behavior():\n" + "\n".join(body)
+    return f"{header}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n" + "\n".join(body)
 
 
 def _raise_snippet(
-    fn: str,
+    test_stem: str,
+    imported_name: str,
     module: str,
     call: str,
     div: Divergence,
     *,
     with_message: bool,
 ) -> str | None:
-    spec = _exc_spec(div.old.exc_type, fn)
+    spec = _exc_spec(div.old.exc_type, imported_name)
     if spec is None:
         return None
     name, import_line = spec
     imports = ["import pytest"]
     if import_line is not None:
         imports.append(import_line)
-    imports.append(f"from {module} import {fn}")
+    imports.append(f"from {module} import {imported_name}")
     if with_message:
         if div.old.exc_msg is None:
             return None
@@ -386,11 +982,13 @@ def _raise_snippet(
             f"    assert type(exc_info.value) is {name}",
         ]
     header = "\n".join(imports)
-    return f"{header}\n\n\ndef test_{fn}_keeps_old_behavior():\n" + "\n".join(body)
+    return f"{header}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n" + "\n".join(body)
 
 
 def _mutation_snippet(
-    fn: str,
+    test_stem: str,
+    imported_name: str,
+    call_target: str,
     module: str,
     args: tuple[str, ...],
     kwargs: dict[str, str],
@@ -423,16 +1021,20 @@ def _mutation_snippet(
         asserts.append(f"    assert {local} == {_render(canon_repr(post_kwargs[key]), spread)}")
     if not setup:
         return None
-    body = setup + [f"    {fn}({', '.join(call_parts)})"] + asserts
-    return f"from {module} import {fn}\n\n\ndef test_{fn}_keeps_old_behavior():\n" + "\n".join(body)
+    body = setup + [f"    {call_target}({', '.join(call_parts)})"] + asserts
+    return (
+        f"from {module} import {imported_name}\n\n\ndef test_{test_stem}_keeps_old_behavior():\n"
+        + "\n".join(body)
+    )
 
 
 def _build_snippet(result: FunctionResult, *, spread: bool) -> str | None:
     if result.verdict != Verdict.DIVERGENCE or result.divergence is None:
         return None
-    fn = _callable_name(result)
-    if fn is None:
+    target = _callable_target(result)
+    if target is None:
         return None
+    imported_name, call_target, test_stem = target
     div = result.divergence
     module = module_name(result.pair.path)
     if not _is_dotted_name(module):
@@ -441,13 +1043,15 @@ def _build_snippet(result: FunctionResult, *, spread: bool) -> str | None:
     if call_args is None:
         return None
     args, kwargs = call_args
-    call = f"{fn}({_call_args(args, kwargs, spread=spread)})"
+    call = f"{call_target}({_call_args(args, kwargs, spread=spread)})"
     if div.field == "mutation":
-        snippet = _mutation_snippet(fn, module, args, kwargs, div, spread=spread)
+        snippet = _mutation_snippet(
+            test_stem, imported_name, call_target, module, args, kwargs, div, spread=spread
+        )
     elif div.old.kind == "raise":
-        snippet = _raise_snippet(fn, module, call, div, with_message=div.field == "message")
+        snippet = _raise_snippet(test_stem, imported_name, module, call, div, with_message=div.field == "message")
     elif div.old.kind == "return":
-        snippet = _return_snippet(fn, module, call, div, spread=spread)
+        snippet = _return_snippet(test_stem, imported_name, module, call, div, spread=spread)
     else:
         return None
     if snippet is None:
@@ -707,10 +1311,29 @@ def _cap_body(text: str, tail_lines: list[str]) -> str:
     return text[:budget] + "\n" + tail
 
 
-def to_markdown(receipt: Receipt) -> str:
+_URL_FORBIDDEN = frozenset('<>()[]"\'`')
+
+
+def _validate_artifact_url(url: str) -> str:
+    if not isinstance(url, str):
+        raise ValueError("artifact_url must be a string")
+    if len(url) > 2048:
+        raise ValueError("artifact_url is too long")
+    if not url.startswith("https://"):
+        raise ValueError("artifact_url must start with https://")
+    for char in url:
+        code = ord(char)
+        if char.isspace() or code < 0x20 or 0x7F <= code <= 0x9F or char in _URL_FORBIDDEN:
+            raise ValueError("artifact_url contains a disallowed character")
+    return url
+
+
+def to_markdown(receipt: Receipt, *, artifact_url: str | None = None) -> str:
+    if artifact_url is not None:
+        artifact_url = _validate_artifact_url(artifact_url)
     ordered = sorted(receipt.results, key=_sort_key)
     head_lines = [
-        "<!-- seam:v1 -->",
+        MARKER,
         f"## Behavior Receipt · `{receipt.base_sha[:7]}` → `{receipt.head_sha[:7]}`",
         "",
         _totals_line(receipt),
@@ -720,7 +1343,10 @@ def to_markdown(receipt: Receipt) -> str:
     ]
     rows = [_table_row(r) for r in ordered]
     blocks = [_details_block(r) for r in ordered] if len(ordered) <= MAX_DETAIL_RESULTS else []
-    tail_lines = ["---", DISCLAIMER, f"Seed {receipt.seed} · seam {receipt.tool_version}"]
+    footer = f"Seed {receipt.seed} · seam {receipt.tool_version}"
+    if artifact_url is not None:
+        footer += f" · [receipt.json]({artifact_url})"
+    tail_lines = ["---", DISCLAIMER, footer]
 
     def assemble(row_lines: list[str], detail_blocks: list[str], note: list[str] | None = None) -> str:
         parts = list(head_lines)

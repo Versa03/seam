@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import importlib
 import json
 import re
@@ -32,7 +33,18 @@ from seam_diff.model import (
     UnreachedBranch,
     Verdict,
 )
-from seam_diff.receipt import from_json, pytest_snippet, to_dict, to_json, to_markdown
+from seam_diff.receipt import (
+    MARKER,
+    ReceiptValidationError,
+    from_json,
+    pytest_snippet,
+    receipt_from_dict,
+    to_dict,
+    to_json,
+    to_markdown,
+    validate_receipt_dict,
+    validate_receipt_json,
+)
 
 NF_MARKER = "nf-payload-marker"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -864,7 +876,13 @@ def test_pytest_snippet_returns_none_when_not_applicable() -> None:
     assert pytest_snippet(method_bare_name) is None
 
     static = make_divergence_result("textkit/m.py::Cls.m", qualname="Cls.m", callable_kind="staticmethod")
-    assert pytest_snippet(static) is None
+    snippet = pytest_snippet(static)
+    assert snippet is not None
+    assert snippet.startswith("from textkit.m import Cls\n")
+    assert "def test_m_keeps_old_behavior():" in snippet
+    assert "_seam_result = Cls.m('A  b')" in snippet
+    assert "assert _seam_result == 'a-b'" in snippet
+    compile(snippet, "<snippet>", "exec")
 
     dotted = make_divergence_result("textkit/m.py::Cls.m", qualname="Cls.m", callable_kind="function")
     assert pytest_snippet(dotted) is None
@@ -1165,6 +1183,7 @@ def _run_case(
     old_src: str,
     new_src: str,
     qualname: str = "f",
+    callable_kind: str = "function",
     args_repr: tuple[str, ...] = (),
     field: str = "value",
     old: Observation | None = None,
@@ -1174,6 +1193,7 @@ def _run_case(
         f"oldpkg/mod.py::{qualname}",
         path="oldpkg/mod.py",
         qualname=qualname,
+        callable_kind=callable_kind,
         args_repr=args_repr,
         field=field,
         old=old,
@@ -1495,3 +1515,550 @@ def test_reason_text_used_for_all_unverifiable_codes() -> None:
         assert entry["verdict"] == "UNVERIFIABLE"
         assert entry["reason"] == reason.value
         assert entry["detail"] == f"detail {reason.value}"
+
+
+# -------------------------------------------------------------- strict validation
+
+
+def _expect_invalid(data: Any) -> None:
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_dict(data)
+
+
+def _result_index(data: dict[str, Any], *, verdict: str | None = None, status: str | None = None) -> int:
+    for index, result in enumerate(data["results"]):
+        if verdict is not None and result["verdict"] == verdict:
+            return index
+        if status is not None and result["status"] == status:
+            return index
+    raise AssertionError("no matching result")
+
+
+def test_validate_receipt_dict_accepts_contract_shape_and_roundtrips() -> None:
+    receipt = full_receipt()
+    data = to_dict(receipt)
+    assert validate_receipt_dict(data) == data
+    text = to_json(receipt)
+    assert validate_receipt_json(text) == data
+    rebuilt = receipt_from_dict(data)
+    assert to_markdown(rebuilt) == to_markdown(receipt)
+    assert to_markdown(receipt_from_dict(validate_receipt_json(text))) == to_markdown(receipt)
+    assert to_json(rebuilt) == text
+    assert MARKER == "<!-- seam:v1 -->"
+
+
+def test_receipt_from_dict_roundtrips_staticmethod_and_needs_receiver() -> None:
+    results = list(full_receipt().results) + [
+        make_divergence_result("textkit/m.py::Cls.m", qualname="Cls.m", callable_kind="staticmethod"),
+        make_unver_result("textkit/m.py::Box.get", Reason.NEEDS_RECEIVER),
+    ]
+    receipt = make_receipt(results)
+    data = to_dict(receipt)
+    rebuilt = receipt_from_dict(validate_receipt_dict(data))
+    assert to_markdown(rebuilt) == to_markdown(receipt)
+    by_id = {r.pair.id: r for r in rebuilt.results}
+    assert by_id["textkit/m.py::Cls.m"].pair.callable_kind == "staticmethod"
+    assert by_id["textkit/m.py::Box.get"].pair.callable_kind == "method"
+    assert by_id["textkit/slug.py::slugify"].pair.callable_kind == "function"
+
+
+def test_validate_receipt_json_rejects_oversized_and_malformed() -> None:
+    receipt = full_receipt()
+    text = to_json(receipt)
+    size = len(text.encode("utf-8"))
+    assert validate_receipt_json(text, max_bytes=size) == to_dict(receipt)
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(text, max_bytes=size - 1)
+    for bad in ("", "not json", "[]", "null", '"x"', "{", '{"a": 1}', "{}"):
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_json(bad)
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(text, max_bytes=-1)
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(text, max_bytes=True)
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(b"{}")  # type: ignore[arg-type]
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(text.encode("utf-8"))  # type: ignore[arg-type]
+
+
+def test_validate_receipt_json_rejects_nan_and_infinity_constants() -> None:
+    data = to_dict(full_receipt())
+    base = json.dumps(data, sort_keys=True)
+    nan_text = base.replace('"elapsed_s": 41.04', '"elapsed_s": NaN')
+    assert nan_text != base
+    with pytest.raises(ReceiptValidationError, match="NaN"):
+        validate_receipt_json(nan_text)
+    for token in ("Infinity", "-Infinity"):
+        text = base.replace('"elapsed_s": 41.04', f'"elapsed_s": {token}')
+        assert text != base
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_json(text)
+    bad = copy.deepcopy(data)
+    bad["elapsed_s"] = float("nan")
+    _expect_invalid(bad)
+    bad = copy.deepcopy(data)
+    bad["results"][0]["elapsed_s"] = float("inf")
+    _expect_invalid(bad)
+
+
+def test_validate_receipt_dict_rejects_unknown_missing_and_wrong_schema() -> None:
+    data = to_dict(full_receipt())
+    bad = copy.deepcopy(data)
+    bad["extra"] = 1
+    _expect_invalid(bad)
+    bad = copy.deepcopy(data)
+    del bad["repo"]
+    _expect_invalid(bad)
+    for schema in ("seam/v2", "", None, 1):
+        bad = copy.deepcopy(data)
+        bad["schema"] = schema
+        _expect_invalid(bad)
+    for value in ([], None, "x", 1, True, ()):
+        _expect_invalid(value)
+
+
+def test_validate_receipt_dict_rejects_bad_top_level_fields() -> None:
+    base = to_dict(full_receipt())
+    cases = [
+        ("tool_version", ""),
+        ("tool_version", "x" * 65),
+        ("tool_version", 1),
+        ("tool_version", None),
+        ("repo", ""),
+        ("repo", "x" * 201),
+        ("repo", 7),
+        ("base_sha", "abc123"),
+        ("base_sha", "abc123g"),
+        ("base_sha", "a" * 65),
+        ("base_sha", 123),
+        ("head_sha", "xyz12345"),
+        ("head_sha", None),
+        ("seed", True),
+        ("seed", False),
+        ("seed", 1.0),
+        ("seed", "1729"),
+        ("started_at", "x" * 65),
+        ("started_at", 123),
+        ("started_at", None),
+        ("elapsed_s", -0.1),
+        ("elapsed_s", float("nan")),
+        ("elapsed_s", float("inf")),
+        ("elapsed_s", True),
+        ("elapsed_s", "1"),
+    ]
+    for key, value in cases:
+        bad = copy.deepcopy(base)
+        bad[key] = value
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+    ok = copy.deepcopy(base)
+    ok["base_sha"] = "abc1234"
+    ok["head_sha"] = "A" * 64
+    ok["tool_version"] = "v" * 64
+    ok["repo"] = "r" * 200
+    ok["started_at"] = "s" * 64
+    assert validate_receipt_dict(ok) == ok
+
+
+def test_validate_receipt_dict_rejects_bad_config() -> None:
+    base = to_dict(full_receipt())
+    cases = [
+        lambda c: c.pop("max_examples"),
+        lambda c: c.update({"extra": 1}),
+        lambda c: c.update({"max_examples": True}),
+        lambda c: c.update({"max_examples": -1}),
+        lambda c: c.update({"max_examples": 1.5}),
+        lambda c: c.update({"time_budget_s": -1}),
+        lambda c: c.update({"time_budget_s": float("inf")}),
+        lambda c: c.update({"time_budget_s": True}),
+        lambda c: c.update({"timeout_s": -1}),
+        lambda c: c.update({"timeout_s": "2"}),
+        lambda c: c.update({"float_tol": -0.1}),
+        lambda c: c.update({"float_tol": float("nan")}),
+        lambda c: c.update({"float_tol": "0.1"}),
+        lambda c: c.update({"compare_messages": 1}),
+        lambda c: c.update({"compare_messages": None}),
+    ]
+    for mutate in cases:
+        bad = copy.deepcopy(base)
+        mutate(bad["config"])
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+    bad = copy.deepcopy(base)
+    bad["config"] = []
+    _expect_invalid(bad)
+    ok = copy.deepcopy(base)
+    ok["config"]["float_tol"] = 0.001
+    ok["config"]["time_budget_s"] = 0
+    assert validate_receipt_dict(ok) == ok
+
+
+def test_validate_receipt_dict_rejects_spoofed_totals() -> None:
+    base = to_dict(full_receipt())
+    assert base["totals"] == {
+        "divergence": 1,
+        "no_divergence_found": 1,
+        "unverifiable": 3,
+        "skipped": 1,
+    }
+    for key in ("divergence", "no_divergence_found", "unverifiable", "skipped"):
+        for value in (base["totals"][key] + 1, base["totals"][key] - 1, -1, True, 1.0, "1", None):
+            bad = copy.deepcopy(base)
+            bad["totals"][key] = value
+            with pytest.raises(ReceiptValidationError):
+                validate_receipt_dict(bad)
+        bad = copy.deepcopy(base)
+        del bad["totals"][key]
+        _expect_invalid(bad)
+    bad = copy.deepcopy(base)
+    bad["totals"]["extra"] = 0
+    _expect_invalid(bad)
+    bad = copy.deepcopy(base)
+    bad["totals"] = []
+    _expect_invalid(bad)
+    bad = copy.deepcopy(base)
+    bad["results"].append(copy.deepcopy(bad["results"][0]))
+    _expect_invalid(bad)
+
+
+def test_validate_receipt_dict_rejects_bad_results_structure_and_limit() -> None:
+    base = to_dict(full_receipt())
+    bad = copy.deepcopy(base)
+    bad["results"] = {}
+    _expect_invalid(bad)
+    bad = copy.deepcopy(base)
+    bad["results"].append("not a dict")
+    _expect_invalid(bad)
+
+    template = to_dict(make_receipt([make_no_div_result("pkg/m_000.py::f_000")]))["results"][0]
+    too_many = copy.deepcopy(base)
+    too_many["results"] = [copy.deepcopy(template) for _ in range(501)]
+    too_many["totals"] = {"divergence": 0, "no_divergence_found": 501, "unverifiable": 0, "skipped": 0}
+    with pytest.raises(ReceiptValidationError, match="500"):
+        validate_receipt_dict(too_many)
+    too_many["results"] = too_many["results"][:500]
+    too_many["totals"]["no_divergence_found"] = 500
+    assert validate_receipt_dict(too_many)["totals"]["no_divergence_found"] == 500
+
+
+def test_validate_receipt_dict_rejects_bad_result_fields() -> None:
+    base = to_dict(full_receipt())
+    div_index = _result_index(base, verdict="DIVERGENCE")
+
+    def expect_invalid(mutate: Any) -> None:
+        bad = copy.deepcopy(base)
+        mutate(bad["results"][div_index])
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+
+    expect_invalid(lambda r: r.update({"extra": 1}))
+    expect_invalid(lambda r: r.pop("path"))
+    for key, value in (
+        ("id", ""),
+        ("id", 1),
+        ("path", ""),
+        ("path", None),
+        ("old_path", ""),
+        ("old_path", 1),
+        ("qualname", ""),
+        ("qualname", 1),
+        ("status", "bogus"),
+        ("status", None),
+        ("verdict", "MAYBE"),
+        ("reason", "bogus"),
+        ("detail", 123),
+        ("inputs_run", True),
+        ("inputs_run", -1),
+        ("inputs_run", 1.0),
+        ("inputs_run", "1"),
+        ("inputs_rejected", True),
+        ("inconclusive", -1),
+        ("repro", 123),
+        ("elapsed_s", -1),
+        ("elapsed_s", float("nan")),
+        ("elapsed_s", True),
+        ("queued_via", ""),
+        ("queued_via", 1),
+        ("purity_flags", {}),
+    ):
+        expect_invalid(lambda r, k=key, v=value: r.update({k: v}))
+    expect_invalid(lambda r: r["purity_flags"].append("x"))
+    expect_invalid(lambda r: r["purity_flags"].append({"code": "io_static"}))
+    expect_invalid(
+        lambda r: r["purity_flags"].append({"code": "io_static", "side": "both", "line": 1, "detail": "x"})
+    )
+    expect_invalid(
+        lambda r: r["purity_flags"].append({"code": "io_observed", "side": "old", "line": 1, "detail": "x"})
+    )
+    expect_invalid(
+        lambda r: r["purity_flags"].append({"code": "io_static", "side": "old", "line": True, "detail": "x"})
+    )
+    expect_invalid(
+        lambda r: r["purity_flags"].append({"code": "io_static", "side": "old", "line": 0, "detail": "x"})
+    )
+    expect_invalid(
+        lambda r: r["purity_flags"].append({"code": "io_static", "side": "old", "line": 1, "detail": 2})
+    )
+    expect_invalid(
+        lambda r: r["purity_flags"].append(
+            {"code": "io_static", "side": "old", "line": 1, "detail": "x", "extra": 1}
+        )
+    )
+
+
+def test_validate_receipt_dict_rejects_bad_verdict_status_reason_combinations() -> None:
+    base = to_dict(full_receipt())
+    div_index = _result_index(base, verdict="DIVERGENCE")
+    no_div_index = _result_index(base, verdict="NO_DIVERGENCE_FOUND")
+    unver_index = _result_index(base, verdict="UNVERIFIABLE")
+    skipped_index = _result_index(base, status="skipped")
+
+    bad = copy.deepcopy(base)
+    bad["results"][skipped_index]["verdict"] = "DIVERGENCE"
+    _expect_invalid(bad)
+
+    for status in ("new", "deleted"):
+        bad = copy.deepcopy(base)
+        item = copy.deepcopy(bad["results"][skipped_index])
+        item["id"] = f"pkg/{status}.py::x"
+        item["status"] = status
+        item["verdict"] = "DIVERGENCE"
+        bad["results"].append(item)
+        _expect_invalid(bad)
+
+    bad = copy.deepcopy(base)
+    bad["results"][div_index]["verdict"] = None
+    bad["results"][div_index]["divergence"] = None
+    bad["totals"]["divergence"] = 0
+    _expect_invalid(bad)
+
+    bad = copy.deepcopy(base)
+    bad["results"][unver_index]["reason"] = None
+    _expect_invalid(bad)
+
+    for index in (no_div_index, div_index):
+        bad = copy.deepcopy(base)
+        bad["results"][index]["reason"] = "io_static"
+        _expect_invalid(bad)
+
+    for index in (no_div_index, unver_index):
+        bad = copy.deepcopy(base)
+        bad["results"][index]["divergence"] = copy.deepcopy(bad["results"][div_index]["divergence"])
+        _expect_invalid(bad)
+
+    bad = copy.deepcopy(base)
+    bad["results"][skipped_index]["reason"] = "no_strategy"
+    _expect_invalid(bad)
+
+
+def test_validate_receipt_dict_rejects_bad_coverage_strategy_divergence_and_encoded() -> None:
+    base = to_dict(full_receipt())
+    div_index = _result_index(base, verdict="DIVERGENCE")
+
+    def expect_invalid(mutate: Any) -> None:
+        bad = copy.deepcopy(base)
+        mutate(bad["results"][div_index])
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+
+    for key in ("old_branch_pct", "new_branch_pct", "tests_branch_pct"):
+        expect_invalid(lambda r, k=key: r["coverage"].update({k: 101}))
+        expect_invalid(lambda r, k=key: r["coverage"].update({k: -1}))
+        expect_invalid(lambda r, k=key: r["coverage"].update({k: True}))
+        expect_invalid(lambda r, k=key: r["coverage"].update({k: float("nan")}))
+        expect_invalid(lambda r, k=key: r["coverage"].update({k: "50"}))
+    expect_invalid(lambda r: r["coverage"].pop("old_unreached"))
+    expect_invalid(lambda r: r["coverage"].update({"old_unreached": {}}))
+    expect_invalid(lambda r: r["coverage"]["old_unreached"].append({"line": True, "cond": "x"}))
+    expect_invalid(lambda r: r["coverage"]["old_unreached"].append({"line": 0, "cond": "x"}))
+    expect_invalid(lambda r: r["coverage"]["old_unreached"].append({"line": 1, "cond": 2}))
+    expect_invalid(lambda r: r["coverage"]["old_unreached"].append({"line": 1, "cond": "x", "extra": 1}))
+    expect_invalid(lambda r: r.update({"coverage": []}))
+
+    for key, value in (
+        ("source", "unknown"),
+        ("source", None),
+        ("expr", 1),
+        ("model", 1),
+        ("rounds", True),
+        ("rounds", -1),
+        ("rejection_rate", 1.5),
+        ("rejection_rate", -0.1),
+        ("rejection_rate", True),
+        ("cache_key", 1),
+    ):
+        expect_invalid(lambda r, k=key, v=value: r["strategy"].update({k: v}))
+    expect_invalid(lambda r: r["strategy"].pop("expr"))
+    expect_invalid(lambda r: r["strategy"].update({"extra": 1}))
+    expect_invalid(lambda r: r.update({"strategy": []}))
+
+    expect_invalid(lambda r: r["divergence"].pop("old"))
+    expect_invalid(lambda r: r["divergence"].update({"extra": 1}))
+    expect_invalid(lambda r: r["divergence"].update({"field": "bogus"}))
+    expect_invalid(lambda r: r["divergence"].update({"args_repr": "x"}))
+    expect_invalid(lambda r: r["divergence"].update({"args_repr": [1]}))
+    expect_invalid(lambda r: r["divergence"].update({"kwargs_repr": []}))
+    expect_invalid(lambda r: r["divergence"].update({"kwargs_repr": {"sep": 1}}))
+    expect_invalid(lambda r: r["divergence"].update({"shrunk": 1}))
+    expect_invalid(lambda r: r["divergence"]["old"].update({"kind": "bogus"}))
+    expect_invalid(lambda r: r["divergence"]["old"].update({"extra": 1}))
+    expect_invalid(lambda r: r["divergence"]["old"].update({"value_repr": 1}))
+    expect_invalid(lambda r: r["divergence"]["new"].update({"kind": "bogus"}))
+    expect_invalid(lambda r: r.update({"divergence": []}))
+
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": {1: "x"}}))
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": (1, 2)}))
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": {1, 2}}))
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": b"x"}))
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": float("nan")}))
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": object()}))
+    nested: Any = 1
+    for _ in range(40):
+        nested = [nested]
+    expect_invalid(lambda r: r["divergence"].update({"args_encoded": nested}))
+
+
+def test_validate_receipt_json_rejects_deep_nesting_without_recursion_error() -> None:
+    deep = "[" * 5000 + "]" * 5000
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(deep)
+    deep_dict = '{"a": ' * 5000 + "1" + "}" * 5000
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(deep_dict)
+    data = to_dict(make_receipt([make_divergence_result()]))
+    nested: Any = 1
+    for _ in range(100):
+        nested = [nested]
+    data["results"][0]["divergence"]["args_encoded"] = nested
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_dict(data)
+    text = json.dumps(data)
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_json(text)
+
+
+# --------------------------------------------------------- markdown injection
+
+
+def test_markdown_escapes_adversarial_text_and_rejects_bad_artifact_urls() -> None:
+    result = make_divergence_result(
+        "pkg/x.py::f",
+        path="pkg/x.py",
+        qualname="<script>alert(1)</script>",
+        old=obs_return("'<img src=x onerror=alert(1)>'"),
+        new=obs_return("'<b>new</b>'"),
+    )
+    unver = make_unver_result("pkg/x.py::g", Reason.NO_STRATEGY, detail="<script>alert('x')</script>")
+    md = to_markdown(make_receipt([result, unver]))
+    assert "<code>&lt;script&gt;alert(1)&lt;/script&gt;</code>" in md
+    assert "&lt;script&gt;alert('x')&lt;/script&gt;" in md
+    assert "`'<img src=x onerror=alert(1)>'`" in md
+    assert "`'<b>new</b>'`" in md
+    assert "| `pkg/x.py::f` |" in md
+    without_code = re.sub(r"`{3,}python\n.*?\n`{3,}", "", md, flags=re.S)
+    without_code = re.sub(r"`+[^`]*`+", "", without_code)
+    for tag in ("<script>", "<img", "<b>"):
+        assert tag not in without_code
+
+
+def test_markdown_artifact_url_footer_and_validation() -> None:
+    receipt = make_receipt([make_divergence_result()])
+    url = "https://github.com/owner/name/actions/runs/1/artifacts/2?x=1&y=2"
+    md = to_markdown(receipt, artifact_url=url)
+    assert md.endswith(f"Seed 1729 · seam 0.1.0 · [receipt.json]({url})\n")
+    assert md.count(DISCLAIMER) == 1
+    assert md.startswith(MARKER + "\n")
+
+    invalid: list[Any] = [
+        "http://example.com/receipt.json",
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "https://example.com/a b",
+        "https://example.com/a\nb",
+        "https://example.com/a\tb",
+        "https://example.com/a\rb",
+        "https://example.com/a\x00b",
+        "https://example.com/a\x7fb",
+        "https://example.com/<x>",
+        "https://example.com/(x)",
+        "https://example.com/[x]",
+        'https://example.com/"x"',
+        "https://example.com/'x'",
+        "https://example.com/`x`",
+        "https://" + "a" * 2048,
+        123,
+        b"https://example.com/x",
+    ]
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            to_markdown(receipt, artifact_url=bad)  # type: ignore[arg-type]
+
+    longest = "https://" + "a" * 2040
+    assert len(longest) == 2048
+    assert f"[receipt.json]({longest})" in to_markdown(receipt, artifact_url=longest)
+
+    huge = "pkg/" + "h" * 70_000 + ".py::fn"
+    capped = to_markdown(make_receipt([make_no_div_result(huge)]), artifact_url=url)
+    assert len(capped) < 60_000
+    assert capped.endswith(f"Seed 1729 · seam 0.1.0 · [receipt.json]({url})\n")
+
+
+# --------------------------------------------------------- staticmethod snippet
+
+
+def test_pytest_snippet_staticmethod_variants_and_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for qualname in ("Cls", "A.B.m", "2Cls.m", "Cls.class", "Cls.m-n", "Cls.", ".m", "Cls.m.n"):
+        result = make_divergence_result(
+            f"textkit/m.py::{qualname}", qualname=qualname, callable_kind="staticmethod"
+        )
+        assert pytest_snippet(result) is None, qualname
+
+    raising = make_divergence_result(
+        "textkit/m.py::Cls.m",
+        qualname="Cls.m",
+        callable_kind="staticmethod",
+        old=obs_raise("pkg.Cls", "boom"),
+        new=obs_return("None"),
+        field="kind",
+    )
+    assert pytest_snippet(raising) is None
+
+    custom = make_divergence_result(
+        "textkit/m.py::Cls.m",
+        qualname="Cls.m",
+        callable_kind="staticmethod",
+        old=obs_raise("builtins.ValueError", "bad"),
+        new=obs_return("None"),
+        field="kind",
+    )
+    snippet = pytest_snippet(custom)
+    assert snippet is not None
+    assert "from textkit.m import Cls" in snippet
+    assert "with pytest.raises(ValueError) as exc_info:" in snippet
+    assert "        Cls.m('A  b')" in snippet
+    compile(snippet, "<snippet>", "exec")
+
+    _run_case(
+        tmp_path,
+        monkeypatch,
+        old_src=(
+            "class Box:\n"
+            "    @staticmethod\n"
+            "    def f(text):\n"
+            "        return text.upper()\n"
+        ),
+        new_src=(
+            "class Box:\n"
+            "    @staticmethod\n"
+            "    def f(text):\n"
+            "        return text.lower()\n"
+        ),
+        qualname="Box.f",
+        callable_kind="staticmethod",
+        args_repr=("'ab'",),
+        old=obs_return("'AB'"),
+        new=obs_return("'ab'"),
+    )
