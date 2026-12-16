@@ -13,7 +13,7 @@ Seam checks refactor PRs that claim "no behavior change". For every changed Pyth
 Every checked function receives exactly one of three verdicts:
 
 - `DIVERGENCE`: a minimized counterexample, both observations, a local `seam repro` command, and a copy-pasteable `pytest` snippet pinning the old behavior.
-- `NO DIVERGENCE FOUND`: the number of inputs run, branch coverage on old and new code, and any unreached branches.
+- `NO DIVERGENCE FOUND`: the number of inputs run, branch coverage on old and new code, any unreached branches, and optional advisory resource profiling (peak memory via `tracemalloc`, median CPU time, and empirical scaling observations across 3 fixed input sizes).
 - `UNVERIFIABLE`: an explicit reason code explaining why Seam could not check the function (`io_static`, `io_observed`, `time_or_random`, `global_state`, `needs_receiver`, `nondeterministic`, `signature_changed`, `no_strategy`, `insufficient_inputs`, `import_failed`, `budget_exhausted`).
 
 Functions whose AST did not change (comments, docstrings, or formatting only) receive the status `SKIPPED`.
@@ -80,6 +80,7 @@ Exit codes:
 4. **Isolated differential workers**: runs old and new code in separate git worktrees and persistent worker subprocesses with deterministic `PYTHONHASHSEED`, per-call timeouts, and parent-death watchdogs.
 5. **Nondeterminism self-check**: compares `old` against `old` across separate hash seeds before differential fuzzing.
 6. **Comparison and shrinking**: compares outcome kind, exception type, return value (with exact float/NaN semantics or `float_tol`), and post-call argument mutation, then shrinks counterexamples with Hypothesis.
+7. **Deterministic resource profiling (advisory)**: for functions with `NO DIVERGENCE FOUND`, runs a separate `profile` worker op (after coverage tracing stops) on the largest observed inputs plus a 3-size empirical scaling probe (`64 -> 256 -> 1024` for collections/strings/bytes, `16 -> 64 -> 256` for positive integers). Peak memory (`tracemalloc`) runs isolated from CPU timing (`process_time_ns` on Linux/macOS, `perf_counter_ns` on Windows) so neither distorts the other. Behavioral verdicts are never altered; resource regressions are advisory unless `fail_on_resource_regression = true` is enabled.
 
 ## Configuration
 
@@ -90,6 +91,12 @@ max_examples = 500
 time_budget_s = 20.0
 timeout_s = 2.0
 fail_on_divergence = false
+profile_resources = true
+mem_regression_ratio = 3.0
+cpu_regression_ratio = 5.0
+min_mem_delta_bytes = 65536
+min_cpu_us = 500.0
+fail_on_resource_regression = false
 always = false
 pure = ["pkg/mod.py::known_pure_fn"]
 exclude = ["tests/*"]
@@ -110,7 +117,7 @@ Seam splits CI into two workflows so untrusted PR code never runs with write tok
 ## Limitations
 
 - Python only (3.11+). Module-level functions and `@staticmethod`s only; instance methods report `UNVERIFIABLE(needs_receiver)` and `async def` functions report `UNVERIFIABLE(no_strategy)`.
-- Does not check performance, memory usage, or algorithmic complexity.
+- Resource profiling reports empirical peak memory (`tracemalloc`), median CPU time, and 3-size scaling observations; it is not a formal Big-O complexity proof, and CPU timings vary with host load (while `peak_mem_bytes` stays deterministic for a fixed seed).
 - Dynamic `sys.addaudithook` detects accidental IO; it is not a security sandbox. Isolation comes from the CI runner and the two-workflow split.
 - `seam repro` replays JSON-encodable builtin argument types; divergences on types such as `Decimal`, `Fraction`, or `datetime` print the recorded call and observations instead of auto-replaying.
 

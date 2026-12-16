@@ -31,6 +31,8 @@ _cov: Any = None
 _cov_file: str | None = None
 _orig_stdout: Any = None
 _orig_stdin: Any = None
+_tracemalloc_idle = threading.Event()
+_tracemalloc_idle.set()
 
 
 class _IOBlocked(BaseException):
@@ -210,6 +212,7 @@ def _start_watchdog(parent_pid: int) -> None:
         synchronize = 0x00100000
         wait_object_0 = 0x0
         wait_timeout = 0x102
+        wait_infinite = 0xFFFFFFFF
         handle = kernel32.OpenProcess(synchronize, 0, parent_pid)
         if not handle:
             os._exit(3)
@@ -217,7 +220,7 @@ def _start_watchdog(parent_pid: int) -> None:
         def loop() -> None:
             while True:
                 try:
-                    result = kernel32.WaitForSingleObject(handle, 500)
+                    result = kernel32.WaitForSingleObject(handle, wait_infinite)
                 except Exception:
                     time.sleep(0.5)
                     continue
@@ -230,6 +233,7 @@ def _start_watchdog(parent_pid: int) -> None:
         def loop() -> None:
             while True:
                 time.sleep(0.5)
+                _tracemalloc_idle.wait(timeout=1.0)
                 try:
                     if os.getppid() != parent_pid:
                         os._exit(3)
@@ -499,6 +503,7 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
     gc.collect()
     was_gc = gc.isenabled()
     gc.disable()
+    _tracemalloc_idle.clear()
     tracemalloc.start()
     result = None
     caught = None
@@ -519,6 +524,7 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
     finally:
         if tracemalloc.is_tracing():
             tracemalloc.stop()
+        _tracemalloc_idle.set()
         try:
             _guard_active = True
             if isinstance(result, types.GeneratorType):
