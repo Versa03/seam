@@ -1,4 +1,4 @@
-"""Command line: `seam check` and `seam repro`. Exit codes per PRD FR15 and FR20."""
+"""Command line: `seam check`, `seam repro`, `seam publish`, `seam should-run`. Exit codes per PRD FR15, FR16, and FR20."""
 from __future__ import annotations
 
 import argparse
@@ -216,6 +216,59 @@ def _cmd_repro(args: argparse.Namespace) -> int:
     return EXIT_DIVERGENCE
 
 
+def _cmd_publish(args: argparse.Namespace) -> int:
+    import dataclasses
+
+    from seam_diff.publish import PublishError, publish_receipt
+
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or None
+    try:
+        result = publish_receipt(
+            Path(args.receipt),
+            repo=args.repo,
+            pr_number=args.pr,
+            token=token,
+            expected_head_sha=args.expected_head_sha,
+            artifact_url=args.artifact_url,
+            fail_on_divergence=args.fail_on_divergence,
+            create_check=not args.no_check_run,
+            dry_run=args.dry_run,
+            api_url=args.api_url,
+        )
+    except (PublishError, OSError, ValueError) as exc:
+        print(f"seam publish: error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    sys.stdout.write(json.dumps(dataclasses.asdict(result), sort_keys=True) + "\n")
+    return EXIT_CLEAN
+
+
+def _cmd_should_run(args: argparse.Namespace) -> int:
+    from seam_diff.config import load_config
+    from seam_diff.publish import PublishError, parse_labels_json, should_trigger
+
+    try:
+        labels = parse_labels_json(args.labels_json)
+        always = False
+        if args.repo is not None:
+            always = load_config(Path(args.repo)).always is True
+        triggered, reason = should_trigger(title=args.title, labels=labels, always=always)
+    except (PublishError, ValueError, OSError) as exc:
+        print(f"seam should-run: error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    if args.github_output is not None:
+        try:
+            with open(args.github_output, "a", encoding="utf-8") as handle:
+                handle.write(f"should_run={'true' if triggered else 'false'}\n")
+        except OSError as exc:
+            print(f"seam should-run: error: cannot write output: {type(exc).__name__}", file=sys.stderr)
+            return EXIT_TOOL_ERROR
+    print("true" if triggered else "false")
+    print(reason, file=sys.stderr)
+    if args.github_output is not None:
+        return EXIT_CLEAN
+    return EXIT_CLEAN if triggered else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="seam", description="Differential fuzzing receipts for refactors.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -237,6 +290,32 @@ def build_parser() -> argparse.ArgumentParser:
     repro.add_argument("--fn", required=True)
     repro.add_argument("--repo", default=".")
     repro.set_defaults(func=_cmd_repro)
+
+    publish = sub.add_parser("publish", help="publish a receipt to a pull request")
+    publish.add_argument("--receipt", required=True)
+    publish.add_argument("--repo", required=True, help="OWNER/NAME of the GitHub repository")
+    publish.add_argument("--pr", required=True, type=int, help="pull request number")
+    publish.add_argument(
+        "--expected-head-sha",
+        "--head-sha",
+        dest="expected_head_sha",
+        default=None,
+        metavar="SHA",
+        help="require this head SHA in the receipt before publishing",
+    )
+    publish.add_argument("--artifact-url", default=None, help="https URL of the receipt artifact")
+    publish.add_argument("--fail-on-divergence", action="store_true")
+    publish.add_argument("--no-check-run", action="store_true", help="only upsert the sticky comment")
+    publish.add_argument("--dry-run", action="store_true", help="render and validate without any API calls")
+    publish.add_argument("--api-url", default="https://api.github.com")
+    publish.set_defaults(func=_cmd_publish)
+
+    should_run = sub.add_parser("should-run", help="decide whether a pull request should run Seam")
+    should_run.add_argument("--title", required=True)
+    should_run.add_argument("--labels-json", required=True)
+    should_run.add_argument("--repo", default=None, help="repository path holding seam.toml")
+    should_run.add_argument("--github-output", default=None, help="file to append should_run=true/false to")
+    should_run.set_defaults(func=_cmd_should_run)
     return parser
 
 
