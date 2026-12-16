@@ -1,6 +1,7 @@
 """Small synthetic text utilities for demonstrating Seam behavior receipts."""
 from __future__ import annotations
 
+import logging
 import re
 
 IRREGULAR_RULES: dict[str, str] = {}
@@ -28,4 +29,7 @@ def ordinalize(number: int) -> str:
 
 def register_rule(singular: str, plural: str) -> None:
     """Record an irregular word mapping in module state."""
+    logging.getLogger(__name__).debug(
+        "registering rule %s -> %s", singular, plural
+    )
     IRREGULAR_RULES[singular.lower()] = plural.lower()
