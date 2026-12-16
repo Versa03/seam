@@ -7,7 +7,7 @@ The demo uses `inflection` pinned at commit
 `demo/setup_demo.py` builds a repository with `seam.toml` (`fail_on_divergence = true`),
 the two Seam workflows, and three pull request branches:
 
-- `demo/divergence-parameterize` (`refactor: simplify parameterize regex handling`)
+- `demo/divergence-camelize` (`refactor: replace regex in camelize with split`)
 - `demo/clean-ordinal` (`refactor: clarify ordinal suffix lookup`)
 - `demo/impure-irregular` (`refactor: log irregular inflection registrations`)
 

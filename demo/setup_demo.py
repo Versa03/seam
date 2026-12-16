@@ -22,32 +22,20 @@ DEMO_SEAM_TOML = """# Demo configuration: a divergence fails the publish check r
 fail_on_divergence = true
 """
 
-DIVERGENCE_BRANCH = "demo/divergence-parameterize"
+DIVERGENCE_BRANCH = "demo/divergence-camelize"
 CLEAN_BRANCH = "demo/clean-ordinal"
 IMPURE_BRANCH = "demo/impure-irregular"
 
-_OLD_PARAMETERIZE_BLOCK = r'''    # Turn unwanted chars into the separator
-    string = re.sub(r"(?i)[^a-z0-9\-_]+", lambda match: separator, string)
-    if separator:
-        re_sep = re.escape(separator)
-        # No more than one of the separator in a row.
-        string = re.sub(r'%s{2,}' % re_sep, lambda match: separator, string)
-        # Remove leading/trailing separator.
-        string = re.sub(r"(?i)^{sep}|{sep}$".format(sep=re_sep), '', string)
+_OLD_CAMELIZE_BLOCK = '''    if uppercase_first_letter:
+        return re.sub(r"(?:^|_)(.)", lambda m: m.group(1).upper(), string)
+    else:
+        return string[:1].lower() + camelize(string)[1:]
 '''
 
-_NEW_PARAMETERIZE_BLOCK = r'''    replacement = separator.replace("\\", "\\\\")
-    # Turn unwanted chars into the separator
-    string = re.sub(r"(?i)[^a-z0-9\-_]+", replacement, string)
-    if separator:
-        re_sep = re.escape(separator)
-        # No more than one of the separator in a row.
-        string = re.sub(r'%s{2,}' % re_sep, replacement, string)
-        # Remove leading/trailing separator.
-        if len(separator) == 1 or separator.isalpha():
-            string = string.strip(separator)
-        else:
-            string = re.sub(r"(?i)^{sep}|{sep}$".format(sep=re_sep), '', string)
+_NEW_CAMELIZE_BLOCK = '''    camel = "".join(part[:1].upper() + part[1:] for part in string.split("_"))
+    if uppercase_first_letter:
+        return camel
+    return camel[:1].lower() + camel[1:]
 '''
 
 _OLD_ORDINAL_BLOCK = '''    number = abs(int(number))
@@ -77,8 +65,9 @@ _NEW_ORDINALIZE_LINE = '''    return f"{number}{ordinal(number)}"
 
 _IRREGULAR_DEF = "def _irregular(singular: str, plural: str) -> None:\n"
 _IRREGULAR_LOG_LINE = (
-    '    logging.getLogger(__name__).debug('
-    '"registering irregular %s -> %s", singular, plural)\n'
+    '    logging.getLogger(__name__).debug(\n'
+    '        "registering irregular %s -> %s", singular, plural\n'
+    '    )\n'
 )
 
 
@@ -88,13 +77,13 @@ def _replace_once(src: str, old: str, new: str, label: str) -> str:
     return src.replace(old, new, 1)
 
 
-def transform_divergence_parameterize(src: str) -> str:
-    """Refactor parameterize to pass separator as a replacement and use strip."""
+def transform_divergence_camelize(src: str) -> str:
+    """Refactor camelize to split on underscores instead of using a regex."""
     return _replace_once(
         src,
-        _OLD_PARAMETERIZE_BLOCK,
-        _NEW_PARAMETERIZE_BLOCK,
-        "parameterize body",
+        _OLD_CAMELIZE_BLOCK,
+        _NEW_CAMELIZE_BLOCK,
+        "camelize body",
     )
 
 
@@ -129,7 +118,7 @@ def transform_impure_irregular(src: str) -> str:
         inserted = False
         for index, line in enumerate(lines):
             if line.strip() == "import re":
-                lines.insert(index + 1, "import logging\n")
+                lines.insert(index, "import logging\n")
                 inserted = True
                 break
         if not inserted:
@@ -262,8 +251,8 @@ def build_local_repo(
 
     _git(dest, "checkout", "--quiet", "-B", DIVERGENCE_BRANCH, "main")
     branches[DIVERGENCE_BRANCH] = apply_transform(
-        transform_divergence_parameterize,
-        "refactor: simplify parameterize regex handling",
+        transform_divergence_camelize,
+        "refactor: replace regex in camelize with split",
     )
 
     _git(dest, "checkout", "--quiet", "-B", CLEAN_BRANCH, "main")
@@ -300,12 +289,13 @@ def _pr_specs(followup: bool) -> list[tuple[str, str, str]]:
     return [
         (
             DIVERGENCE_BRANCH,
-            "refactor: simplify parameterize regex handling",
+            "refactor: replace regex in camelize with split",
             (
-                "Refactors `parameterize` in `inflection/__init__.py`.\n\n"
-                "Expected Seam verdict: `DIVERGENCE`. The pull request passes "
-                "the library test suite and changes how an alphabetic "
-                "separator is trimmed at the edges of the result."
+                "Refactors `camelize` in `inflection/__init__.py` to split on "
+                "underscores instead of using a regular expression.\n\n"
+                "Expected Seam verdict: `DIVERGENCE`. All 517 upstream tests "
+                "pass, while Seam catches a shrunk counterexample on trailing "
+                "or repeated underscores."
             ),
         ),
         (

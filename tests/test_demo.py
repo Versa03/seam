@@ -26,6 +26,16 @@ SINGULARS: typing.List[typing.Tuple[str, str]] = []
 UNCOUNTABLES: typing.Set[str] = {"fish"}
 
 
+def camelize(string: str, uppercase_first_letter: bool = True) -> str:
+    """
+    Convert strings to CamelCase.
+    """
+    if uppercase_first_letter:
+        return re.sub(r"(?:^|_)(.)", lambda m: m.group(1).upper(), string)
+    else:
+        return string[:1].lower() + camelize(string)[1:]
+
+
 def _irregular(singular: str, plural: str) -> None:
     """
     Add a rule for an irregular word.
@@ -172,41 +182,35 @@ def test_constants_and_demo_config():
     assert "fail_on_divergence = true" in setup_demo.DEMO_SEAM_TOML
 
 
-def test_transform_divergence_parameterize():
-    new_src = setup_demo.transform_divergence_parameterize(SYNTHETIC_INFLECTION)
+def test_transform_divergence_camelize():
+    new_src = setup_demo.transform_divergence_camelize(SYNTHETIC_INFLECTION)
     assert new_src != SYNTHETIC_INFLECTION
-    assert "lambda match: separator" not in new_src
-    assert "string.strip(separator)" in new_src
+    assert 'string.split("_")' in new_src
     compile(new_src, "<divergence>", "exec")
 
     old_ns = _exec_source(SYNTHETIC_INFLECTION, "old_inflection")
     new_ns = _exec_source(new_src, "new_inflection")
-    old_parameterize = old_ns["parameterize"]
-    new_parameterize = new_ns["parameterize"]
+    old_camelize = old_ns["camelize"]
+    new_camelize = new_ns["camelize"]
 
     same_cases = [
-        ("Donald E. Knuth", "-", "donald-e-knuth"),
-        ("Donald E. Knuth", "_", "donald_e_knuth"),
-        ("Donald E. Knuth", "__sep__", "donald__sep__e__sep__knuth"),
-        ("Allow_Under_Scores", "-", "allow_under_scores"),
-        ("Squeeze   separators", "_", "squeeze_separators"),
-        ("Test with + sign", "", "testwithsign"),
-        ("One Two", "\\", "one\\two"),
-        ("One Two", r"\1", "one\\1two"),
-        ("One Two", r"\n", "one\\ntwo"),
-        ("One Two", r"\g<name>", "one\\g<name>two"),
+        ("device_type", True, "DeviceType"),
+        ("device_type", False, "deviceType"),
+        ("product", True, "Product"),
+        ("special_guest", True, "SpecialGuest"),
+        ("", True, ""),
     ]
-    for text, separator, expected in same_cases:
-        assert old_parameterize(text, separator) == expected
-        assert new_parameterize(text, separator) == expected
+    for text, upper, expected in same_cases:
+        assert old_camelize(text, upper) == expected
+        assert new_camelize(text, upper) == expected
 
-    assert old_parameterize("bar", "ab") == "bar"
-    assert new_parameterize("bar", "ab") == "r"
-    assert old_parameterize("apple", "A") == "pple"
-    assert new_parameterize("apple", "A") == "apple"
+    assert old_camelize("_") == "_"
+    assert new_camelize("_") == ""
+    assert old_camelize("a_") == "A_"
+    assert new_camelize("a_") == "A"
 
     with pytest.raises(ValueError):
-        setup_demo.transform_divergence_parameterize("def f():\n    pass\n")
+        setup_demo.transform_divergence_camelize("def f():\n    pass\n")
 
 
 def test_transform_clean_ordinal_is_behavior_preserving():
@@ -246,10 +250,9 @@ def test_transform_clean_ordinal_followup_is_behavior_preserving():
 def test_transform_impure_irregular():
     new_src = setup_demo.transform_impure_irregular(SYNTHETIC_INFLECTION)
     assert new_src.count("import logging") == 1
-    assert (
-        'logging.getLogger(__name__).debug("registering irregular %s -> %s", singular, plural)'
-        in new_src
-    )
+    assert new_src.index("import logging") < new_src.index("import re")
+    assert "logging.getLogger(__name__).debug(" in new_src
+    assert '"registering irregular %s -> %s", singular, plural' in new_src
     compile(new_src, "<impure_irregular>", "exec")
 
     old_ns = _exec_source(SYNTHETIC_INFLECTION, "old_irregular")
@@ -288,7 +291,7 @@ def test_local_only_builds_branches_and_verdicts(tmp_path):
         assert workflow.read_text(encoding="utf-8") == (ACTION_DIR / name).read_text(encoding="utf-8")
 
     divergence = _check(dest, setup_demo.DIVERGENCE_BRANCH)
-    result = _result(divergence, "inflection/__init__.py::parameterize")
+    result = _result(divergence, "inflection/__init__.py::camelize")
     assert result.verdict == Verdict.DIVERGENCE
     assert result.reason is None
     assert result.divergence is not None
@@ -331,7 +334,7 @@ def test_pr_specs_have_expected_titles_and_wording():
         setup_demo.IMPURE_BRANCH,
     ]
     assert [spec[1] for spec in specs] == [
-        "refactor: simplify parameterize regex handling",
+        "refactor: replace regex in camelize with split",
         "refactor: clarify ordinal suffix lookup",
         "refactor: log irregular inflection registrations",
     ]
@@ -339,6 +342,12 @@ def test_pr_specs_have_expected_titles_and_wording():
         text = title + "\n" + body
         assert BANNED.findall(text) == []
         assert not any(ch in text for ch in LONG_DASHES)
+
+
+@pytest.mark.parametrize("bad_repo", ["noslash", "-bad/repo", "owner/-bad", "a/b c", "/name"])
+def test_push_demo_rejects_invalid_repo(bad_repo):
+    with pytest.raises(ValueError, match="OWNER/NAME"):
+        setup_demo.push_demo(bad_repo)
 
 
 @pytest.mark.parametrize("path", [SETUP_PATH, README_PATH])
