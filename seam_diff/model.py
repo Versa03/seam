@@ -154,6 +154,8 @@ class ScalingPoint:
     new_peak_mem_bytes: int
     old_cpu_us: float
     new_cpu_us: float
+    old_opcodes: int | None = None
+    new_opcodes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +168,13 @@ class ScalingProbe:
     old_mem_growth: float | None = None
     new_mem_growth: float | None = None
     scaling_regression: bool = False
+    old_opcode_growth: float | None = None
+    new_opcode_growth: float | None = None
+    old_class: str | None = None
+    new_class: str | None = None
+    old_r_squared: float | None = None
+    new_r_squared: float | None = None
+    fit_metric: str | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +190,10 @@ class ResourceProfile:
     cpu_regression: bool
     old_cpu_iqr_us: float | None = None
     new_cpu_iqr_us: float | None = None
+    old_opcodes: int | None = None
+    new_opcodes: int | None = None
+    opcode_ratio: float | None = None
+    opcode_regression: bool = False
     scaling: ScalingProbe | None = None
     note: str | None = None
 
@@ -189,6 +202,7 @@ class ResourceProfile:
         return (
             self.mem_regression
             or self.cpu_regression
+            or self.opcode_regression
             or (self.scaling is not None and self.scaling.scaling_regression)
         )
 
@@ -238,10 +252,14 @@ class Config:
     profile_resources: bool = True
     mem_regression_ratio: float = 3.0
     cpu_regression_ratio: float = 5.0
+    opcode_regression_ratio: float = 5.0
     min_mem_delta_bytes: int = 65536
     min_cpu_us: float = 500.0
+    min_opcodes: int = 500
     fail_on_resource_regression: bool = False
     profile_budget_s: float = 3.0
+    worker_sandbox: bool = True
+    worker_mem_limit_mb: int = 1024
 
     def public(self) -> dict[str, Any]:
         """The config subset written into receipt.json."""

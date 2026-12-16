@@ -17,10 +17,13 @@ class ConfigError(ValueError):
 
 
 _FIELDS = {f.name: f for f in dataclasses.fields(Config)}
-_BOOL_KEYS = frozenset({"profile_resources", "fail_on_resource_regression"})
-_POS_FLOAT_KEYS = frozenset({"mem_regression_ratio", "cpu_regression_ratio", "profile_budget_s"})
+_BOOL_KEYS = frozenset({"profile_resources", "fail_on_resource_regression", "worker_sandbox"})
+_POS_FLOAT_KEYS = frozenset(
+    {"mem_regression_ratio", "cpu_regression_ratio", "opcode_regression_ratio", "profile_budget_s"}
+)
 _NONNEG_FLOAT_KEYS = frozenset({"min_cpu_us"})
-_NONNEG_INT_KEYS = frozenset({"min_mem_delta_bytes"})
+_NONNEG_INT_KEYS = frozenset({"min_mem_delta_bytes", "min_opcodes"})
+_POS_INT_KEYS = frozenset({"worker_mem_limit_mb"})
 
 
 def _is_finite_number(value: Any) -> bool:
@@ -57,6 +60,9 @@ def parse_config(data: dict[str, Any]) -> Config:
         elif key in _NONNEG_INT_KEYS:
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ConfigError(f"{key} must be a non-negative integer")
+        elif key in _POS_INT_KEYS:
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ConfigError(f"{key} must be a positive integer")
         kwargs[key] = value
     return Config(**kwargs)
 
