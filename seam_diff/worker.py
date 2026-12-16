@@ -394,6 +394,7 @@ def _profile_reply(
     cpu_max_us: float = 0.0,
     cpu_iqr_us: float = 0.0,
     repeats_run: int = 0,
+    opcodes: int = 0,
     io_event: str | None = None,
     exc_type: str | None = None,
 ) -> dict[str, Any]:
@@ -408,6 +409,7 @@ def _profile_reply(
             "cpu_max_us": float(cpu_max_us),
             "cpu_iqr_us": float(cpu_iqr_us),
             "repeats_run": int(repeats_run),
+            "opcodes": int(opcodes),
             "clock": clock_name,
             "io_event": io_event,
             "exc_type": exc_type,
@@ -562,6 +564,98 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
     if exc_type is not None:
         return _profile_reply("raise", clock_name=clock_name, exc_type=exc_type)
 
+    # Step 2.5: deterministic bytecode opcodes plus C call dispatches
+    _guard_event = None
+    op_args = copy.deepcopy(raw_args)
+    op_kwargs = copy.deepcopy(raw_kwargs)
+    random.seed(seed)
+    op_py_opcodes = 0
+    op_c_calls = 0
+
+    def on_trace(frame: Any, event: str, arg: Any) -> Any:
+        nonlocal op_py_opcodes
+        if event == "opcode":
+            op_py_opcodes += 1
+        elif event == "call":
+            frame.f_trace_lines = False
+            frame.f_trace_opcodes = True
+        return on_trace
+
+    def on_profile(frame: Any, event: str, arg: Any) -> Any:
+        nonlocal op_c_calls
+        if event == "c_call":
+            op_c_calls += 1
+        return on_profile
+
+    result = None
+    caught = None
+    exc_type = None
+    opcodes = 0
+    gc.collect()
+    was_gc = gc.isenabled()
+    gc.disable()
+    try:
+        _guard_active = True
+        try:
+            try:
+                sys.settrace(on_trace)
+                sys.setprofile(on_profile)
+                result = target(*op_args, **op_kwargs)
+                if type(result) is types.GeneratorType:
+                    for _ in itertools.islice(result, _PROFILE_GEN_LIMIT):
+                        pass
+            except KeyboardInterrupt:
+                raise
+            except BaseException as exc:
+                caught = exc
+                exc_type = _typename(caught)
+        finally:
+            sys.settrace(None)
+            sys.setprofile(None)
+            opcodes = op_py_opcodes + op_c_calls
+            if isinstance(result, types.GeneratorType):
+                try:
+                    result.close()
+                except BaseException:
+                    pass
+            if caught is not None:
+                try:
+                    caught.__traceback__ = None
+                except BaseException:
+                    pass
+            result = None
+            caught = None
+            op_args = ()
+            op_kwargs = {}
+            try:
+                gc.collect()
+            except BaseException:
+                pass
+    finally:
+        _guard_active = False
+        if was_gc:
+            gc.enable()
+    io_event = _guard_event
+    _guard_event = None
+    if io_event is not None:
+        return _profile_reply(
+            "io",
+            clock_name=clock_name,
+            peak_mem_bytes=peak_mem_bytes,
+            current_mem_bytes=current_mem_bytes,
+            io_event=io_event,
+            opcodes=0,
+        )
+    if exc_type is not None:
+        return _profile_reply(
+            "raise",
+            clock_name=clock_name,
+            peak_mem_bytes=peak_mem_bytes,
+            current_mem_bytes=current_mem_bytes,
+            exc_type=exc_type,
+            opcodes=0,
+        )
+
     # Step 3: CPU timing with tracemalloc off
     op_start = time.perf_counter()
     dts: list[int] = []
@@ -639,6 +733,7 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
         cpu_max_us=cpu_max_us,
         cpu_iqr_us=cpu_iqr_us,
         repeats_run=repeats_run,
+        opcodes=opcodes,
     )
 
 

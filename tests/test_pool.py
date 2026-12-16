@@ -478,9 +478,30 @@ def test_profile_stats_defaults():
     assert stats.cpu_max_us == 0.0
     assert stats.cpu_iqr_us == 0.0
     assert stats.repeats_run == 0
+    assert stats.opcodes == 0
     assert stats.clock == ""
     assert stats.io_event is None
     assert stats.exc_type is None
+
+
+def test_profile_stats_accepts_legacy_reply_without_opcodes():
+    legacy = {
+        "kind": "return",
+        "peak_mem_bytes": 128,
+        "current_mem_bytes": 64,
+        "cpu_median_us": 1.5,
+        "cpu_min_us": 1.0,
+        "cpu_max_us": 2.0,
+        "cpu_iqr_us": 0.5,
+        "repeats_run": 2,
+        "clock": "perf_counter_ns",
+        "io_event": None,
+        "exc_type": None,
+    }
+    stats = ProfileStats(**legacy)
+    assert stats.opcodes == 0
+    assert stats.peak_mem_bytes == 128
+    assert stats.repeats_run == 2
 
 
 def test_profile_timeout_restarts_and_replays_loads(repo: Path):
@@ -548,3 +569,26 @@ def test_profile_peak_memory_identical_across_processes(repo: Path):
     assert a1.peak_mem_bytes == b1.peak_mem_bytes == b2.peak_mem_bytes
     assert a1.repeats_run == 2
     assert a1.clock == ("perf_counter_ns" if os.name == "nt" else "process_time_ns")
+
+
+def test_profile_opcodes_identical_across_worker_processes(repo: Path):
+    def run_once(side: str, hash_seed: str):
+        handle = WorkerHandle(repo, side=side, hash_seed=hash_seed)
+        handle.start()
+        try:
+            first = handle.profile(
+                "target", "build_rows", (80,), {}, 7, 10.0, repeats=2, budget_s=5.0
+            )
+            second = handle.profile(
+                "target", "build_rows", (80,), {}, 7, 10.0, repeats=2, budget_s=5.0
+            )
+            return first, second
+        finally:
+            handle.close()
+
+    a1, a2 = run_once("old", "1")
+    b1, b2 = run_once("new", "99")
+    assert a1.kind == a2.kind == b1.kind == b2.kind == "return"
+    assert isinstance(a1.opcodes, int)
+    assert a1.opcodes > 0
+    assert a1.opcodes == a2.opcodes == b1.opcodes == b2.opcodes

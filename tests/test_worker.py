@@ -255,6 +255,45 @@ PROFILE_SRC = textwrap.dedent(
 
     def boom(x):
         raise ValueError("bad " + str(x))
+
+
+    def op_linear(n):
+        total = 0
+        for i in range(n):
+            total += i
+        return total
+
+
+    def op_quadratic(n):
+        count = 0
+        for i in range(n):
+            for j in range(n):
+                count += 1
+        return count
+
+
+    def op_set_sum(n):
+        values = {i % 97 for i in range(n)}
+        total = 0
+        for value in values:
+            total += value
+        return total
+
+
+    def op_gen(n):
+        for i in range(n):
+            yield i * 2
+
+
+    def hook_state():
+        import sys
+        return f"{sys.gettrace() is None}:{sys.getprofile() is None}"
+
+
+    def record_hook_flags(n):
+        import sys
+        _trace_flags.append(sys.gettrace() is None and sys.getprofile() is None)
+        return n
     """
 )
 
@@ -557,6 +596,8 @@ def test_profile_returns_memory_and_cpu_stats(pool: WorkerPool):
     assert stats.clock == ("perf_counter_ns" if os.name == "nt" else "process_time_ns")
     assert stats.io_event is None
     assert stats.exc_type is None
+    assert isinstance(stats.opcodes, int)
+    assert stats.opcodes > 0
 
 
 def test_profile_peak_memory_is_deterministic(pool: WorkerPool, repo: Path):
@@ -603,7 +644,7 @@ def test_profile_cpu_timing_runs_without_tracemalloc(pool: WorkerPool):
     assert stats.repeats_run == 3
     flags = handle.call("profile_mod", "read_trace_flags", (), {}, 1, 5.0)
     assert flags.kind == "return"
-    assert flags.value_nf[2] == "01000"
+    assert flags.value_nf[2] == "010000"
 
 
 def test_profile_consumes_generators_up_to_1000(pool: WorkerPool):
@@ -616,12 +657,12 @@ def test_profile_consumes_generators_up_to_1000(pool: WorkerPool):
     assert stats.repeats_run == 2
     result = handle.call("profile_mod", "read_gen_stats", (), {}, 1, 5.0)
     assert result.kind == "return"
-    assert result.value_nf[2] == "4000:4"
+    assert result.value_nf[2] == "5000:5"
 
 
 def test_profile_guard_blocks_io_in_each_phase(pool: WorkerPool, tmp_path: Path):
     handle = pool.old
-    for which in (1, 2, 3):
+    for which in (1, 2, 3, 4):
         out = tmp_path / f"phase_{which}.txt"
         assert handle.call("profile_mod", "reset_io", (), {}, 1, 5.0).kind == "return"
         stats = handle.profile(
@@ -636,6 +677,7 @@ def test_profile_guard_blocks_io_in_each_phase(pool: WorkerPool, tmp_path: Path)
         )
         assert stats.kind == "io"
         assert stats.io_event == "open"
+        assert stats.opcodes == 0
         assert not out.exists()
 
 
@@ -646,6 +688,7 @@ def test_profile_generator_close_stays_guarded(pool: WorkerPool, tmp_path: Path)
     )
     assert stats.kind == "io"
     assert stats.io_event == "open"
+    assert stats.opcodes == 0
     assert not out.exists()
 
 
@@ -654,6 +697,7 @@ def test_profile_raise_reports_exc_type(pool: WorkerPool):
     assert stats.kind == "raise"
     assert stats.exc_type == "builtins.ValueError"
     assert stats.repeats_run == 0
+    assert stats.opcodes == 0
 
 
 def test_profile_fresh_args_and_seed_each_invocation(pool: WorkerPool):
@@ -667,10 +711,10 @@ def test_profile_fresh_args_and_seed_each_invocation(pool: WorkerPool):
     seen = handle.call("profile_mod", "read_seen", (), {}, 1, 5.0)
     assert seen.kind == "return"
     entries = seen.value_nf[2]
-    assert len(entries) == 4
+    assert len(entries) == 5
     lengths = [entry[2][0][2] for entry in entries]
     draws = [entry[2][1][2] for entry in entries]
-    assert lengths == [1, 1, 1, 1]
+    assert lengths == [1, 1, 1, 1, 1]
     assert len(set(draws)) == 1
 
 
@@ -680,6 +724,137 @@ def test_profile_budget_stops_repeats_early(pool: WorkerPool):
     )
     assert stats.kind == "return"
     assert 1 <= stats.repeats_run < 50
+
+
+def test_profile_opcodes_positive_for_pure_python(pool: WorkerPool):
+    stats = pool.old.profile(
+        "profile_mod", "op_linear", (50,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert isinstance(stats.opcodes, int)
+    assert stats.opcodes > 0
+
+
+def test_profile_opcodes_scale_quadratic_vs_linear(pool: WorkerPool):
+    handle = pool.old
+    q40 = handle.profile(
+        "profile_mod", "op_quadratic", (40,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    q80 = handle.profile(
+        "profile_mod", "op_quadratic", (80,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    l100 = handle.profile(
+        "profile_mod", "op_linear", (100,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    l200 = handle.profile(
+        "profile_mod", "op_linear", (200,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert q40.kind == q80.kind == l100.kind == l200.kind == "return"
+    quad_ratio = q80.opcodes / q40.opcodes
+    linear_ratio = l200.opcodes / l100.opcodes
+    assert 3.0 < quad_ratio < 5.0
+    assert 1.6 < linear_ratio < 2.4
+    assert q80.opcodes > l200.opcodes * 10
+
+
+def test_profile_opcodes_identical_across_runs_processes_and_hash_seeds(
+    pool: WorkerPool, repo: Path
+):
+    handle = pool.old
+    q1 = handle.profile(
+        "profile_mod", "op_quadratic", (40,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    q2 = handle.profile(
+        "profile_mod", "op_quadratic", (40,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    s1 = handle.profile(
+        "profile_mod", "op_set_sum", (200,), {}, 9, 10.0, repeats=1, budget_s=5.0
+    )
+    s2 = handle.profile(
+        "profile_mod", "op_set_sum", (200,), {}, 9, 10.0, repeats=1, budget_s=5.0
+    )
+    assert q1.kind == q2.kind == s1.kind == s2.kind == "return"
+    assert q1.opcodes == q2.opcodes > 0
+    assert s1.opcodes == s2.opcodes > 0
+    other = WorkerHandle(repo, side="new", hash_seed="99")
+    other.start()
+    try:
+        q3 = other.profile(
+            "profile_mod", "op_quadratic", (40,), {}, 1, 10.0, repeats=1, budget_s=5.0
+        )
+        s3 = other.profile(
+            "profile_mod", "op_set_sum", (200,), {}, 9, 10.0, repeats=1, budget_s=5.0
+        )
+    finally:
+        other.close()
+    assert q3.kind == s3.kind == "return"
+    assert q3.opcodes == q1.opcodes
+    assert s3.opcodes == s1.opcodes
+
+
+def test_profile_opcodes_independent_of_repeats(pool: WorkerPool):
+    a = pool.old.profile(
+        "profile_mod", "op_linear", (100,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    b = pool.old.profile(
+        "profile_mod", "op_linear", (100,), {}, 1, 10.0, repeats=3, budget_s=5.0
+    )
+    assert a.repeats_run == 1
+    assert b.repeats_run == 3
+    assert a.opcodes == b.opcodes > 0
+
+
+def test_profile_opcodes_generator(pool: WorkerPool):
+    stats = pool.old.profile(
+        "profile_mod", "op_gen", (200,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.opcodes > 0
+
+
+def test_profile_opcodes_leave_no_trace_hooks(pool: WorkerPool, tmp_path: Path):
+    handle = pool.old
+    ok = handle.profile(
+        "profile_mod", "op_linear", (20,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert ok.kind == "return"
+    assert ok.opcodes > 0
+    assert handle.call("profile_mod", "hook_state", (), {}, 1, 5.0).value_nf[2] == "True:True"
+    raised = handle.profile(
+        "profile_mod", "boom", (1,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert raised.kind == "raise"
+    assert raised.opcodes == 0
+    assert handle.call("profile_mod", "hook_state", (), {}, 1, 5.0).value_nf[2] == "True:True"
+    out = tmp_path / "op_io.txt"
+    assert handle.call("profile_mod", "reset_io", (), {}, 1, 5.0).kind == "return"
+    io_stats = handle.profile(
+        "profile_mod", "io_on_call", (str(out), 3), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert io_stats.kind == "io"
+    assert io_stats.io_event == "open"
+    assert io_stats.opcodes == 0
+    assert not out.exists()
+    assert handle.call("profile_mod", "hook_state", (), {}, 1, 5.0).value_nf[2] == "True:True"
+    gen = handle.profile(
+        "profile_mod", "op_gen", (50,), {}, 1, 10.0, repeats=1, budget_s=5.0
+    )
+    assert gen.kind == "return"
+    assert gen.opcodes > 0
+    assert handle.call("profile_mod", "hook_state", (), {}, 1, 5.0).value_nf[2] == "True:True"
+
+
+def test_profile_cpu_timing_has_no_trace_hooks(pool: WorkerPool):
+    handle = pool.old
+    assert handle.call("profile_mod", "reset_trace_flags", (), {}, 1, 5.0).kind == "return"
+    stats = handle.profile(
+        "profile_mod", "record_hook_flags", (1,), {}, 1, 10.0, repeats=3, budget_s=5.0
+    )
+    assert stats.kind == "return"
+    assert stats.repeats_run == 3
+    flags = handle.call("profile_mod", "read_trace_flags", (), {}, 1, 5.0)
+    assert flags.kind == "return"
+    assert flags.value_nf[2] == "110111"
 
 
 def test_profile_sources_have_no_banned_words():

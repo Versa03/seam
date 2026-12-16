@@ -46,6 +46,7 @@ class ProfileStats:
     cpu_max_us: float = 0.0
     cpu_iqr_us: float = 0.0
     repeats_run: int = 0
+    opcodes: int = 0
     clock: str = ""
     io_event: str | None = None
     exc_type: str | None = None
