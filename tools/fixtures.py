@@ -48,6 +48,8 @@ class Case:
     expect_mem_regression: bool | None = None
     expect_cpu_regression: bool | None = None
     expect_scaling_regression: bool | None = None
+    expect_opcode_regression: bool | None = None
+    expect_new_class: str | None = None
     strategy: dict[str, str] = dc_field(default_factory=dict)
     note: str | None = None
 
@@ -79,6 +81,8 @@ def load_cases(pairs: Path = PAIRS, only: str | None = None) -> list[Case]:
                 expect_mem_regression=meta.get("expect_mem_regression"),
                 expect_cpu_regression=meta.get("expect_cpu_regression"),
                 expect_scaling_regression=meta.get("expect_scaling_regression"),
+                expect_opcode_regression=meta.get("expect_opcode_regression"),
+                expect_new_class=meta.get("expect_new_class"),
                 strategy=dict(meta.get("strategy", {})),
                 note=meta.get("note"),
             )
@@ -155,6 +159,7 @@ def judge(case: Case, receipt: Receipt) -> str | None:
         ("mem", case.expect_mem_regression),
         ("cpu", case.expect_cpu_regression),
         ("scaling", case.expect_scaling_regression),
+        ("opcode", case.expect_opcode_regression),
     )
     if any(expected is not None for _, expected in expectations):
         resources = result.resources
@@ -165,10 +170,22 @@ def judge(case: Case, receipt: Receipt) -> str | None:
             "mem": resources.mem_regression,
             "cpu": resources.cpu_regression,
             "scaling": bool(resources.scaling and resources.scaling.scaling_regression),
+            "opcode": resources.opcode_regression,
         }
         for label, expected in expectations:
             if expected is not None and actual[label] != expected:
                 return f"expected {label} regression {expected}, got {actual[label]}"
+    if case.expect_new_class is not None:
+        resources = result.resources
+        if resources is None:
+            return "expected resource profile, got None"
+        if resources.scaling is None:
+            return f"expected new class {case.expect_new_class}, got None"
+        if resources.scaling.new_class != case.expect_new_class:
+            return (
+                f"expected new class {case.expect_new_class}, "
+                f"got {resources.scaling.new_class}"
+            )
     return None
 
 

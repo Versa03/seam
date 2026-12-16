@@ -235,6 +235,11 @@ def test_resource_cases_load_with_expected_fields():
     assert other.expect_mem_regression is None
     assert other.expect_cpu_regression is None
     assert other.expect_scaling_regression is None
+    assert other.expect_opcode_regression is None
+    assert other.expect_new_class is None
+    for name in FIXTURES:
+        assert BY_NAME[name].expect_opcode_regression is None
+        assert BY_NAME[name].expect_new_class is None
 
 
 @pytest.mark.parametrize("name", FIXTURES)
@@ -419,7 +424,14 @@ def _receipt_for(case: Case, resources: ResourceProfile | None) -> Receipt:
     )
 
 
-def _profile(*, mem: bool = False, cpu: bool = False, scaling: bool | None = False) -> ResourceProfile:
+def _profile(
+    *,
+    mem: bool = False,
+    cpu: bool = False,
+    scaling: bool | None = False,
+    opcode: bool = False,
+    new_class: str | None = None,
+) -> ResourceProfile:
     probe = None
     if scaling is not None:
         probe = ScalingProbe(
@@ -431,6 +443,7 @@ def _profile(*, mem: bool = False, cpu: bool = False, scaling: bool | None = Fal
                 ScalingPoint(1024, 300, 300 if not scaling else 9000, 40.0, 40.0 if not scaling else 9000.0),
             ),
             scaling_regression=scaling,
+            new_class=new_class,
         )
     return ResourceProfile(
         samples_profiled=2,
@@ -442,6 +455,10 @@ def _profile(*, mem: bool = False, cpu: bool = False, scaling: bool | None = Fal
         new_cpu_median_us=10000.0 if cpu else 110.0,
         cpu_ratio=100.0 if cpu else 1.1,
         cpu_regression=cpu,
+        old_opcodes=1000,
+        new_opcodes=20000 if opcode else 1100,
+        opcode_ratio=20.0 if opcode else 1.1,
+        opcode_regression=opcode,
         scaling=probe,
     )
 
@@ -473,6 +490,8 @@ def test_judge_ignores_resource_fields_when_unspecified():
         expect_mem_regression=None,
         expect_cpu_regression=None,
         expect_scaling_regression=None,
+        expect_opcode_regression=None,
+        expect_new_class=None,
     )
     assert judge(relaxed, _receipt_for(case, None)) is None
 
@@ -524,3 +543,70 @@ def test_judge_scaling_only_resource_regression_sets_has_regression():
     clean_case = BY_NAME["resource__clean_totals"]
     problem = judge(clean_case, _receipt_for(clean_case, profile))
     assert problem == "expected resource regression False, got True", problem
+
+
+def test_load_cases_reads_opcode_and_class_expectations(tmp_path):
+    case_dir = tmp_path / "resource__synthetic"
+    case_dir.mkdir()
+    (case_dir / "old.py").write_text("def f(xs: list) -> int:\n    return len(xs)\n", encoding="utf-8")
+    (case_dir / "new.py").write_text("def f(xs: list) -> int:\n    return len(xs) + 1\n", encoding="utf-8")
+    (case_dir / "case.toml").write_text(
+        'function = "f"\n'
+        'expect = "NO_DIVERGENCE_FOUND"\n'
+        "expect_opcode_regression = true\n"
+        'expect_new_class = "O(n^2)"\n',
+        encoding="utf-8",
+    )
+    loaded = load_cases(tmp_path)
+    assert len(loaded) == 1
+    assert loaded[0].expect_opcode_regression is True
+    assert loaded[0].expect_new_class == "O(n^2)"
+
+
+def test_judge_checks_opcode_regression_and_new_class():
+    case = BY_NAME["resource__clean_totals"]
+    opcode_case = replace(
+        case,
+        expect_resource_regression=None,
+        expect_opcode_regression=True,
+        expect_new_class="O(n^2)",
+    )
+    matching = _profile(opcode=True, scaling=False, new_class="O(n^2)")
+    assert judge(opcode_case, _receipt_for(case, matching)) is None
+
+    problem = judge(opcode_case, _receipt_for(case, _profile(opcode=False, new_class="O(n^2)")))
+    assert problem == "expected opcode regression True, got False", problem
+
+    problem = judge(opcode_case, _receipt_for(case, _profile(opcode=True, new_class="O(n)")))
+    assert problem == "expected new class O(n^2), got O(n)", problem
+
+    problem = judge(opcode_case, _receipt_for(case, None))
+    assert problem == "expected resource profile, got None", problem
+
+    no_scaling = _profile(opcode=True, scaling=None, new_class="O(n^2)")
+    problem = judge(opcode_case, _receipt_for(case, no_scaling))
+    assert problem == "expected new class O(n^2), got None", problem
+
+    class_only = replace(
+        case,
+        expect_resource_regression=None,
+        expect_mem_regression=None,
+        expect_cpu_regression=None,
+        expect_scaling_regression=None,
+        expect_new_class="O(n^2)",
+    )
+    problem = judge(class_only, _receipt_for(case, None))
+    assert problem == "expected resource profile, got None", problem
+    assert judge(class_only, _receipt_for(case, _profile(scaling=True, new_class="O(n^2)"))) is None
+
+    opcode_only = replace(
+        case,
+        expect_resource_regression=None,
+        expect_mem_regression=None,
+        expect_cpu_regression=None,
+        expect_scaling_regression=None,
+        expect_opcode_regression=False,
+    )
+    assert judge(opcode_only, _receipt_for(case, _profile(opcode=False))) is None
+    problem = judge(opcode_only, _receipt_for(case, _profile(opcode=True)))
+    assert problem == "expected opcode regression False, got True", problem

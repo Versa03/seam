@@ -12,7 +12,7 @@ import copy
 import hashlib
 import math
 import time
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple, Sequence
 
 from seam_diff import codec
 from seam_diff.model import (
@@ -27,10 +27,18 @@ from seam_diff.model import (
 _MAX_DEPTH = 16
 _MAX_NODES = 5000
 _MAX_SCALING_MEM = 50_000_000
+_MAX_SCALING_OPCODES = 1_000_000
 _REPEATS = 3
-COLLECTION_SIZES = (64, 256, 1024)
-INT_SIZES = (16, 64, 256)
+COLLECTION_SIZES = (32, 64, 128, 256, 512, 1024)
+INT_SIZES = (16, 32, 64, 128, 256)
 _COLLECTION_TYPES = (list, tuple, dict, set, frozenset, str, bytes)
+_COMPLEXITY_BASES: tuple[tuple[str, Callable[[float], float]], ...] = (
+    ("O(log n)", lambda n: math.log2(n)),
+    ("O(n)", lambda n: n),
+    ("O(n log n)", lambda n: n * math.log2(n)),
+    ("O(n^2)", lambda n: n * n),
+    ("O(n^3+)", lambda n: n * n * n),
+)
 
 
 def _size(value: Any, depth: int, counter: list[int]) -> int:
@@ -302,6 +310,62 @@ class _Measured(NamedTuple):
     new_cpu: float
     old_iqr: float
     new_iqr: float
+    old_opcodes: int | None = None
+    new_opcodes: int | None = None
+
+
+def _opcodes_of(stats: Any) -> int | None:
+    try:
+        value = getattr(stats, "opcodes", None)
+    except Exception:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0:
+        return None
+    return value
+
+
+def fit_complexity_class(
+    sizes: Sequence[int],
+    values: Sequence[float],
+) -> tuple[str, float] | None:
+    if len(sizes) < 3 or len(sizes) != len(values):
+        return None
+    xs = [float(s) for s in sizes]
+    ys = [float(v) for v in values]
+    if any(not math.isfinite(x) or x <= 0.0 for x in xs):
+        return None
+    if any(not math.isfinite(y) or y < 0.0 for y in ys):
+        return None
+    mean_y = sum(ys) / len(ys)
+    if max(ys) - min(ys) <= max(5.0, 0.05 * mean_y):
+        return ("O(1)", 1.0)
+    ss_tot = sum((y - mean_y) ** 2 for y in ys)
+    if ss_tot <= 0.0:
+        return ("O(1)", 1.0)
+    scores: list[tuple[str, float]] = []
+    for name, basis in _COMPLEXITY_BASES:
+        fs = [basis(x) for x in xs]
+        mean_f = sum(fs) / len(fs)
+        sxx = sum((f - mean_f) ** 2 for f in fs)
+        if sxx <= 0.0:
+            continue
+        sxy = sum((f - mean_f) * (y - mean_y) for f, y in zip(fs, ys))
+        a = sxy / sxx
+        if a < 0.0:
+            continue
+        b = mean_y - a * mean_f
+        ss_res = sum((y - (a * f + b)) ** 2 for f, y in zip(fs, ys))
+        r_squared = max(0.0, min(1.0, 1.0 - ss_res / ss_tot))
+        scores.append((name, r_squared))
+    if not scores:
+        return None
+    best_r2 = max(r2 for _, r2 in scores)
+    for name, r2 in scores:
+        if r2 >= best_r2 - 0.005:
+            return (name, r2)
+    return scores[0]
 
 
 def _profile_seed(seed: int, idx: int) -> int:
@@ -330,6 +394,8 @@ def _extract_measure(old_stats: Any, new_stats: Any) -> _Measured | None:
             new_cpu=new_cpu,
             old_iqr=old_iqr,
             new_iqr=new_iqr,
+            old_opcodes=_opcodes_of(old_stats),
+            new_opcodes=_opcodes_of(new_stats),
         )
     except Exception:
         return None
@@ -371,6 +437,29 @@ def _select_cpu_point(points: list[_Measured], cfg: Config) -> _Measured:
     fallback = points[0]
     for point in points[1:]:
         if point.new_cpu > fallback.new_cpu:
+            fallback = point
+    return fallback
+
+
+def _select_opcode_point(points: list[_Measured], cfg: Config) -> _Measured | None:
+    best: _Measured | None = None
+    best_ratio: float | None = None
+    for point in points:
+        if point.old_opcodes is None or point.new_opcodes is None:
+            continue
+        if point.old_opcodes <= 0 or point.new_opcodes < cfg.min_opcodes:
+            continue
+        ratio = point.new_opcodes / point.old_opcodes
+        if best is None or ratio > best_ratio:
+            best = point
+            best_ratio = ratio
+    if best is not None:
+        return best
+    fallback: _Measured | None = None
+    for point in points:
+        if point.new_opcodes is None:
+            continue
+        if fallback is None or point.new_opcodes > fallback.new_opcodes:
             fallback = point
     return fallback
 
@@ -493,7 +582,18 @@ def _profile_function(
             if measure is None:
                 break
             scaling_points.append((size, measure))
-            if measure.old_peak > _MAX_SCALING_MEM or measure.new_peak > _MAX_SCALING_MEM:
+            if (
+                measure.old_peak > _MAX_SCALING_MEM
+                or measure.new_peak > _MAX_SCALING_MEM
+                or (
+                    measure.old_opcodes is not None
+                    and measure.old_opcodes > _MAX_SCALING_OPCODES
+                )
+                or (
+                    measure.new_opcodes is not None
+                    and measure.new_opcodes > _MAX_SCALING_OPCODES
+                )
+            ):
                 break
         if scaling_points:
             points = tuple(
@@ -503,6 +603,8 @@ def _profile_function(
                     new_peak_mem_bytes=measure.new_peak,
                     old_cpu_us=measure.old_cpu,
                     new_cpu_us=measure.new_cpu,
+                    old_opcodes=measure.old_opcodes,
+                    new_opcodes=measure.new_opcodes,
                 )
                 for size, measure in scaling_points
             )
@@ -510,7 +612,10 @@ def _profile_function(
             new_cpu_growth: float | None = None
             old_mem_growth: float | None = None
             new_mem_growth: float | None = None
-            scaling_regression = False
+            old_opcode_growth: float | None = None
+            new_opcode_growth: float | None = None
+            cpu_scaling_regressed = False
+            opcode_scaling_regressed = False
             if len(scaling_points) >= 2:
                 (s1, m1), (s2, m2) = scaling_points[-2], scaling_points[-1]
                 if s1 > 0 and s2 > s1:
@@ -524,13 +629,67 @@ def _profile_function(
                         old_mem_growth = (m2.old_peak / m1.old_peak) ** norm_exp
                     if m1.new_peak > 0 and m2.new_peak > 0:
                         new_mem_growth = (m2.new_peak / m1.new_peak) ** norm_exp
-                    scaling_regression = bool(
+                    if (
+                        m1.old_opcodes is not None
+                        and m2.old_opcodes is not None
+                        and m1.old_opcodes > 0
+                        and m2.old_opcodes > 0
+                    ):
+                        old_opcode_growth = (m2.old_opcodes / m1.old_opcodes) ** norm_exp
+                    if (
+                        m1.new_opcodes is not None
+                        and m2.new_opcodes is not None
+                        and m1.new_opcodes > 0
+                        and m2.new_opcodes > 0
+                    ):
+                        new_opcode_growth = (m2.new_opcodes / m1.new_opcodes) ** norm_exp
+                    cpu_scaling_regressed = bool(
                         old_cpu_growth is not None
                         and new_cpu_growth is not None
                         and new_cpu_growth >= max(old_cpu_growth, 1.0) * 2.5
                         and new_cpu_growth >= 3.5
                         and m2.new_cpu >= 2000.0
                     )
+                    opcode_scaling_regressed = bool(
+                        old_opcode_growth is not None
+                        and new_opcode_growth is not None
+                        and m2.new_opcodes is not None
+                        and new_opcode_growth >= max(old_opcode_growth, 1.0) * 2.5
+                        and new_opcode_growth >= 3.5
+                        and m2.new_opcodes >= cfg.min_opcodes
+                    )
+            scaling_regression = opcode_scaling_regressed or cpu_scaling_regressed
+            has_opcode_points = any(
+                m.old_opcodes is not None and m.new_opcodes is not None
+                for _, m in scaling_points
+            )
+            if has_opcode_points and not (cpu_scaling_regressed and not opcode_scaling_regressed):
+                fit_metric = "opcodes"
+            else:
+                fit_metric = "cpu_us"
+            fit_sizes: list[int]
+            old_fit_values: list[float]
+            new_fit_values: list[float]
+            if fit_metric == "opcodes":
+                fit_sizes = []
+                old_fit_values = []
+                new_fit_values = []
+                for size, m in scaling_points:
+                    if m.old_opcodes is None or m.new_opcodes is None:
+                        continue
+                    fit_sizes.append(size)
+                    old_fit_values.append(float(m.old_opcodes))
+                    new_fit_values.append(float(m.new_opcodes))
+            else:
+                fit_sizes = [size for size, _ in scaling_points]
+                old_fit_values = [m.old_cpu for _, m in scaling_points]
+                new_fit_values = [m.new_cpu for _, m in scaling_points]
+            old_fit = fit_complexity_class(fit_sizes, old_fit_values)
+            new_fit = fit_complexity_class(fit_sizes, new_fit_values)
+            old_class = old_fit[0] if old_fit is not None else None
+            old_r_squared = old_fit[1] if old_fit is not None else None
+            new_class = new_fit[0] if new_fit is not None else None
+            new_r_squared = new_fit[1] if new_fit is not None else None
             scaling_probe = ScalingProbe(
                 param=param_name,
                 sizes=tuple(size for size, _ in scaling_points),
@@ -540,6 +699,13 @@ def _profile_function(
                 old_mem_growth=old_mem_growth,
                 new_mem_growth=new_mem_growth,
                 scaling_regression=scaling_regression,
+                old_opcode_growth=old_opcode_growth,
+                new_opcode_growth=new_opcode_growth,
+                old_class=old_class,
+                new_class=new_class,
+                old_r_squared=old_r_squared,
+                new_r_squared=new_r_squared,
+                fit_metric=fit_metric,
             )
 
     all_points = sampled_points + [measure for _, measure in scaling_points]
@@ -566,14 +732,39 @@ def _profile_function(
         and new_cpu >= cfg.min_cpu_us
     )
 
+    opcode_point = _select_opcode_point(all_points, cfg)
+    if opcode_point is not None:
+        old_opcodes = opcode_point.old_opcodes
+        new_opcodes = opcode_point.new_opcodes
+    else:
+        old_opcodes = None
+        new_opcodes = None
+    opcode_ratio = (
+        (new_opcodes / old_opcodes)
+        if (
+            old_opcodes is not None
+            and old_opcodes > 0
+            and new_opcodes is not None
+        )
+        else None
+    )
+    opcode_regression = bool(
+        opcode_ratio is not None
+        and opcode_ratio >= cfg.opcode_regression_ratio
+        and new_opcodes is not None
+        and new_opcodes >= cfg.min_opcodes
+    )
+
     scaling_flag = bool(scaling_probe is not None and scaling_probe.scaling_regression)
     note: str | None = None
-    if mem_regression or cpu_regression or scaling_flag:
+    if mem_regression or cpu_regression or opcode_regression or scaling_flag:
         parts: list[str] = []
         if mem_regression:
             parts.append("memory")
         if cpu_regression:
             parts.append("CPU")
+        if opcode_regression:
+            parts.append("opcodes")
         if scaling_flag:
             parts.append("scaling")
         note = f"empirical {'/'.join(parts)} increase observed; not a complexity proof"
@@ -590,6 +781,10 @@ def _profile_function(
         cpu_regression=cpu_regression,
         old_cpu_iqr_us=cpu_point.old_iqr,
         new_cpu_iqr_us=cpu_point.new_iqr,
+        old_opcodes=old_opcodes,
+        new_opcodes=new_opcodes,
+        opcode_ratio=opcode_ratio,
+        opcode_regression=opcode_regression,
         scaling=scaling_probe,
         note=note,
     )
