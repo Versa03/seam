@@ -170,6 +170,10 @@ MAX_ENCODED_DEPTH = 32
 MAX_ENCODED_NODES = 100_000
 MAX_ENCODED_STRING = 100_000
 MAX_COLLECTION_ITEMS = 10_000
+MAX_SHORT_CHARS = 512
+MAX_TEXT_CHARS = 4096
+MAX_COUNT = 10**9
+MAX_SEED_BITS = 128
 
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
@@ -241,7 +245,7 @@ def _is_finite_number(value: Any) -> bool:
     if isinstance(value, bool):
         return False
     if isinstance(value, int):
-        return True
+        return value.bit_length() <= 1024
     if isinstance(value, float):
         return math.isfinite(value)
     return False
@@ -293,6 +297,7 @@ def _optional_str(
     where: str,
     *,
     non_empty: bool = False,
+    max_len: int | None = None,
 ) -> str | None:
     value = obj.get(key)
     if value is None:
@@ -301,6 +306,8 @@ def _optional_str(
         _fail(f"{where}.{key} must be null or a string")
     if non_empty and not value:
         _fail(f"{where}.{key} must not be empty")
+    if max_len is not None and len(value) > max_len:
+        _fail(f"{where}.{key} exceeds {max_len} characters")
     return value
 
 
@@ -317,12 +324,18 @@ def _require_int(
     where: str,
     *,
     min_value: int | None = None,
+    max_value: int | None = None,
+    max_bits: int | None = None,
 ) -> int:
     value = obj.get(key)
     if not _is_int(value):
         _fail(f"{where}.{key} must be an integer")
     if min_value is not None and value < min_value:
         _fail(f"{where}.{key} must be >= {min_value}")
+    if max_value is not None and value > max_value:
+        _fail(f"{where}.{key} must be <= {max_value}")
+    if max_bits is not None and value.bit_length() > max_bits:
+        _fail(f"{where}.{key} must fit within {max_bits} bits")
     return value
 
 
@@ -347,7 +360,7 @@ def _require_number(
 def _validate_config(value: Any) -> None:
     cfg = _require_dict(value, "config")
     _check_exact_keys(cfg, _CONFIG_KEYS, "config")
-    _require_int(cfg, "max_examples", "config", min_value=0)
+    _require_int(cfg, "max_examples", "config", min_value=0, max_value=MAX_COUNT)
     _require_number(cfg, "time_budget_s", "config", min_value=0)
     _require_number(cfg, "timeout_s", "config", min_value=0)
     tol = cfg.get("float_tol")
@@ -404,7 +417,7 @@ def _validate_observation(value: Any, where: str) -> None:
     if not isinstance(kind, str) or kind not in _OBS_KINDS:
         _fail(f"{where}.kind is invalid")
     for key in ("value_repr", "exc_type", "exc_msg", "mutated_repr", "io_event"):
-        _optional_str(obs, key, where)
+        _optional_str(obs, key, where, max_len=MAX_TEXT_CHARS)
 
 
 def _validate_coverage(value: Any, where: str) -> None:
@@ -427,8 +440,8 @@ def _validate_coverage(value: Any, where: str) -> None:
         item_where = f"{where}.old_unreached[{index}]"
         entry = _require_dict(item, item_where)
         _check_exact_keys(entry, _UNREACHED_KEYS, item_where)
-        _require_int(entry, "line", item_where, min_value=1)
-        _require_str(entry, "cond", item_where)
+        _require_int(entry, "line", item_where, min_value=1, max_value=MAX_COUNT)
+        _require_str(entry, "cond", item_where, max_len=MAX_TEXT_CHARS)
 
 
 def _validate_strategy(value: Any, where: str) -> None:
@@ -437,16 +450,16 @@ def _validate_strategy(value: Any, where: str) -> None:
     source = strategy.get("source")
     if not isinstance(source, str) or source not in _STRATEGY_SOURCES:
         _fail(f"{where}.source is invalid")
-    _require_str(strategy, "expr", where)
-    _optional_str(strategy, "model", where)
-    _require_int(strategy, "rounds", where, min_value=0)
+    _require_str(strategy, "expr", where, max_len=MAX_TEXT_CHARS)
+    _optional_str(strategy, "model", where, max_len=MAX_TEXT_CHARS)
+    _require_int(strategy, "rounds", where, min_value=0, max_value=MAX_COUNT)
     rate = strategy.get("rejection_rate")
     if rate is not None:
         if not _is_finite_number(rate):
             _fail(f"{where}.rejection_rate must be null or a finite number")
         if rate < 0 or rate > 1:
             _fail(f"{where}.rejection_rate must be between 0 and 1")
-    _optional_str(strategy, "cache_key", where)
+    _optional_str(strategy, "cache_key", where, max_len=MAX_TEXT_CHARS)
 
 
 def _validate_divergence(value: Any, where: str) -> None:
@@ -460,6 +473,8 @@ def _validate_divergence(value: Any, where: str) -> None:
     for index, item in enumerate(args_repr):
         if not isinstance(item, str):
             _fail(f"{where}.args_repr[{index}] must be a string")
+        if len(item) > MAX_TEXT_CHARS:
+            _fail(f"{where}.args_repr[{index}] exceeds {MAX_TEXT_CHARS} characters")
     kwargs_repr = div.get("kwargs_repr")
     if not isinstance(kwargs_repr, dict):
         _fail(f"{where}.kwargs_repr must be an object")
@@ -468,8 +483,12 @@ def _validate_divergence(value: Any, where: str) -> None:
     for key, item in kwargs_repr.items():
         if not isinstance(key, str):
             _fail(f"{where}.kwargs_repr keys must be strings")
+        if len(key) > MAX_TEXT_CHARS:
+            _fail(f"{where}.kwargs_repr contains an oversized key")
         if not isinstance(item, str):
             _fail(f"{where}.kwargs_repr[{key!r}] must be a string")
+        if len(item) > MAX_TEXT_CHARS:
+            _fail(f"{where}.kwargs_repr[{key!r}] exceeds {MAX_TEXT_CHARS} characters")
     _validate_encoded(div.get("args_encoded"))
     field = div.get("field")
     if not isinstance(field, str) or field not in _DIVERGENCE_FIELDS:
@@ -494,18 +513,18 @@ def _validate_purity_flags(value: Any, where: str) -> None:
         side = flag.get("side")
         if not isinstance(side, str) or side not in ("old", "new"):
             _fail(f"{flag_where}.side is invalid")
-        _require_int(flag, "line", flag_where, min_value=1)
-        _require_str(flag, "detail", flag_where)
+        _require_int(flag, "line", flag_where, min_value=1, max_value=MAX_COUNT)
+        _require_str(flag, "detail", flag_where, max_len=MAX_TEXT_CHARS)
 
 
 def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
     where = f"results[{index}]"
     result = _require_dict(value, where)
     _check_exact_keys(result, _RESULT_KEYS, where)
-    _require_str(result, "id", where, non_empty=True)
-    _require_str(result, "path", where, non_empty=True)
-    _optional_str(result, "old_path", where, non_empty=True)
-    _require_str(result, "qualname", where, non_empty=True)
+    _require_str(result, "id", where, non_empty=True, max_len=MAX_SHORT_CHARS)
+    _require_str(result, "path", where, non_empty=True, max_len=MAX_SHORT_CHARS)
+    _optional_str(result, "old_path", where, non_empty=True, max_len=MAX_SHORT_CHARS)
+    _require_str(result, "qualname", where, non_empty=True, max_len=MAX_SHORT_CHARS)
     status = result.get("status")
     if not isinstance(status, str) or status not in _STATUSES:
         _fail(f"{where}.status is invalid")
@@ -515,9 +534,9 @@ def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
     reason = result.get("reason")
     if reason is not None and (not isinstance(reason, str) or reason not in _REASONS):
         _fail(f"{where}.reason is invalid")
-    _optional_str(result, "detail", where)
+    _optional_str(result, "detail", where, max_len=MAX_TEXT_CHARS)
     for key in ("inputs_run", "inputs_rejected", "inconclusive"):
-        _require_int(result, key, where, min_value=0)
+        _require_int(result, key, where, min_value=0, max_value=MAX_COUNT)
     coverage = result.get("coverage")
     if coverage is not None:
         _validate_coverage(coverage, f"{where}.coverage")
@@ -527,9 +546,9 @@ def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
     divergence = result.get("divergence")
     if divergence is not None:
         _validate_divergence(divergence, f"{where}.divergence")
-    _optional_str(result, "repro", where)
+    _optional_str(result, "repro", where, max_len=MAX_TEXT_CHARS)
     _require_number(result, "elapsed_s", where, min_value=0)
-    _optional_str(result, "queued_via", where, non_empty=True)
+    _optional_str(result, "queued_via", where, non_empty=True, max_len=MAX_TEXT_CHARS)
     _validate_purity_flags(result.get("purity_flags"), f"{where}.purity_flags")
 
     if status in _NO_VERDICT_STATUSES and verdict is not None:
@@ -559,11 +578,13 @@ def _validate_receipt(data: Any) -> dict[str, Any]:
         sha = data.get(key)
         if not isinstance(sha, str) or _SHA_RE.fullmatch(sha) is None:
             _fail(f"receipt.{key} must be 7-64 hexadecimal characters")
-    _require_int(data, "seed", "receipt")
+    _require_int(data, "seed", "receipt", max_bits=MAX_SEED_BITS)
     _validate_config(data.get("config"))
     totals = _require_dict(data.get("totals"), "totals")
     _check_exact_keys(totals, _TOTAL_KEYS, "totals")
-    total_values = {key: _require_int(totals, key, "totals", min_value=0) for key in _TOTAL_KEYS}
+    total_values = {
+        key: _require_int(totals, key, "totals", min_value=0, max_value=MAX_COUNT) for key in _TOTAL_KEYS
+    }
     results = data.get("results")
     if not isinstance(results, list):
         _fail("receipt.results must be a list")
@@ -1099,9 +1120,16 @@ def _inline(text: object, limit: int | None = None) -> str:
     return f"{fence}{content}{fence}"
 
 
+_WWW_RE = re.compile(r"(?i)www\.")
+
+
 def _plain(text: object) -> str:
-    """Free text for an HTML/Markdown position: one line, HTML-escaped."""
-    return html.escape(str(text).replace("\r", " ").replace("\n", " "), quote=False)
+    """Free text for an HTML/Markdown position: one line, HTML-escaped, no links or images."""
+    escaped = html.escape(str(text).replace("\r", " ").replace("\n", " "), quote=False)
+    escaped = escaped.replace("[", "&#91;").replace("]", "&#93;")
+    escaped = escaped.replace("://", "&#58;//")
+    escaped = escaped.replace("@", "&#64;")
+    return _WWW_RE.sub("www&#46;", escaped)
 
 
 def _cell(text: str) -> str:
@@ -1201,7 +1229,7 @@ def _render_strategy(strategy: Strategy | None) -> str | None:
     notes: list[str] = []
     label = strategy.model or strategy.source
     if label:
-        notes.append(_plain(label))
+        notes.append(_plain(_cut(label, MAX_VALUE_CHARS)))
     if strategy.rounds:
         notes.append(f"{strategy.rounds} round" + ("" if strategy.rounds == 1 else "s"))
     suffix = f" ({', '.join(notes)})" if notes else ""
@@ -1343,7 +1371,7 @@ def to_markdown(receipt: Receipt, *, artifact_url: str | None = None) -> str:
     ]
     rows = [_table_row(r) for r in ordered]
     blocks = [_details_block(r) for r in ordered] if len(ordered) <= MAX_DETAIL_RESULTS else []
-    footer = f"Seed {receipt.seed} · seam {receipt.tool_version}"
+    footer = f"Seed {receipt.seed} · seam {_plain(receipt.tool_version)}"
     if artifact_url is not None:
         footer += f" · [receipt.json]({artifact_url})"
     tail_lines = ["---", DISCLAIMER, footer]

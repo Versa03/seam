@@ -1938,7 +1938,94 @@ def test_validate_receipt_json_rejects_deep_nesting_without_recursion_error() ->
         validate_receipt_json(text)
 
 
+def test_validate_receipt_dict_bounds_ints_and_string_lengths() -> None:
+    base = to_dict(full_receipt())
+    div_index = _result_index(base, verdict="DIVERGENCE")
+
+    bad = copy.deepcopy(base)
+    bad["seed"] = 10**5000
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_dict(bad)
+    bad = copy.deepcopy(base)
+    bad["seed"] = 2**128
+    with pytest.raises(ReceiptValidationError):
+        validate_receipt_dict(bad)
+    ok = copy.deepcopy(base)
+    ok["seed"] = -(2**127)
+    assert validate_receipt_dict(ok) == ok
+
+    def expect_invalid(mutate: Any) -> None:
+        bad = copy.deepcopy(base)
+        mutate(bad)
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+
+    def expect_result_invalid(mutate: Any) -> None:
+        def apply(data: dict[str, Any]) -> None:
+            mutate(data["results"][div_index])
+
+        expect_invalid(apply)
+
+    expect_invalid(lambda d: d["config"].update({"max_examples": 10**5000}))
+    for key in ("divergence", "no_divergence_found", "unverifiable", "skipped"):
+        expect_invalid(lambda d, k=key: d["totals"].update({k: 10**5000}))
+
+    for key in ("id", "path", "old_path", "qualname"):
+        expect_result_invalid(lambda r, k=key: r.update({k: "x" * 513}))
+    for key in ("detail", "repro", "queued_via"):
+        expect_result_invalid(lambda r, k=key: r.update({k: "x" * 4097}))
+    for key in ("expr", "model", "cache_key"):
+        expect_result_invalid(lambda r, k=key: r["strategy"].update({k: "x" * 4097}))
+    expect_result_invalid(lambda r: r["coverage"]["old_unreached"][0].update({"cond": "x" * 4097}))
+    expect_result_invalid(lambda r: r["purity_flags"][0].update({"detail": "x" * 4097}))
+    expect_result_invalid(lambda r: r["divergence"].update({"args_repr": ["x" * 4097]}))
+    expect_result_invalid(lambda r: r["divergence"].update({"kwargs_repr": {"k": "x" * 4097}}))
+    expect_result_invalid(lambda r: r["divergence"].update({"kwargs_repr": {"x" * 4097: "1"}}))
+    expect_result_invalid(lambda r: r["divergence"]["old"].update({"value_repr": "x" * 4097}))
+    expect_result_invalid(lambda r: r["divergence"]["old"].update({"exc_type": "x" * 4097}))
+    expect_result_invalid(lambda r: r["divergence"]["old"].update({"exc_msg": "x" * 4097}))
+    expect_result_invalid(lambda r: r["divergence"]["old"].update({"mutated_repr": "x" * 4097}))
+    expect_result_invalid(lambda r: r["divergence"]["old"].update({"io_event": "x" * 4097}))
+
+    for key in ("inputs_run", "inputs_rejected", "inconclusive"):
+        expect_result_invalid(lambda r, k=key: r.update({k: 10**5000}))
+    expect_result_invalid(lambda r: r["strategy"].update({"rounds": 10**5000}))
+    expect_result_invalid(lambda r: r["coverage"]["old_unreached"][0].update({"line": 10**5000}))
+    expect_result_invalid(lambda r: r["purity_flags"][0].update({"line": 10**5000}))
+
+
 # --------------------------------------------------------- markdown injection
+
+
+def test_markdown_neutralizes_links_images_and_autolinks() -> None:
+    strategy = Strategy(
+        source="model",
+        expr="s=st.integers()",
+        model="[phish](https://evil.example)",
+        rounds=1,
+    )
+    div = make_divergence_result(
+        "textkit/slug.py::slugify",
+        qualname="[phish](https://evil.example)",
+        strategy=strategy,
+        old=obs_return("'a'"),
+        new=obs_return("'b'"),
+    )
+    detail = (
+        "![track](https://evil.example/pixel.png) [click](https://evil.example) "
+        "https://evil.example www.evil.example a@evil.example"
+    )
+    unver = make_unver_result("textkit/io.py::load_words", Reason.IO_STATIC, detail=detail)
+    md = to_markdown(make_receipt([div, unver]))
+    outside = re.sub(r"`{3,}python\n.*?\n`{3,}", "", md, flags=re.S)
+    outside = re.sub(r"`+[^`]*`+", "", outside)
+    assert "](https://evil.example" not in outside
+    assert "![track]" not in outside
+    assert "https://evil.example" not in outside
+    assert "www.evil.example" not in outside
+    assert "@evil.example" not in outside
+    assert "Strategy: `s=st.integers()` (&#91;phish&#93;(https&#58;//evil.example), 1 round)" in md
+    assert "Detail: !&#91;track&#93;(https&#58;//evil.example/pixel.png)" in md
 
 
 def test_markdown_escapes_adversarial_text_and_rejects_bad_artifact_urls() -> None:
