@@ -1,0 +1,9 @@
+function = "running_totals"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = false
+expect_mem_regression = false
+expect_cpu_regression = false
+expect_scaling_regression = false
+
+[strategy]
+values = "st.lists(st.integers(min_value=-1000, max_value=1000), max_size=15)"

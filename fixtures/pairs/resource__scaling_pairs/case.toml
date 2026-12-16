@@ -1,0 +1,8 @@
+function = "count_matching_pairs"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = true
+expect_cpu_regression = true
+expect_scaling_regression = true
+
+[strategy]
+nums = "st.lists(st.integers(min_value=-20, max_value=20), max_size=12)"

@@ -1,0 +1,8 @@
+function = "unique_preserve_order"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = true
+expect_cpu_regression = true
+expect_scaling_regression = true
+
+[strategy]
+items = "st.lists(st.text(alphabet='abcXYZ ', max_size=8), max_size=10)"

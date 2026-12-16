@@ -44,6 +44,10 @@ class Case:
     minimal_args: tuple[str, ...] | None = None
     pure: bool = False
     mutate: bool = False
+    expect_resource_regression: bool | None = None
+    expect_mem_regression: bool | None = None
+    expect_cpu_regression: bool | None = None
+    expect_scaling_regression: bool | None = None
     strategy: dict[str, str] = dc_field(default_factory=dict)
     note: str | None = None
 
@@ -71,6 +75,10 @@ def load_cases(pairs: Path = PAIRS, only: str | None = None) -> list[Case]:
                 minimal_args=tuple(meta["minimal_args"]) if "minimal_args" in meta else None,
                 pure=bool(meta.get("pure", False)),
                 mutate=bool(meta.get("mutate", False)),
+                expect_resource_regression=meta.get("expect_resource_regression"),
+                expect_mem_regression=meta.get("expect_mem_regression"),
+                expect_cpu_regression=meta.get("expect_cpu_regression"),
+                expect_scaling_regression=meta.get("expect_scaling_regression"),
                 strategy=dict(meta.get("strategy", {})),
                 note=meta.get("note"),
             )
@@ -142,6 +150,25 @@ def judge(case: Case, receipt: Receipt) -> str | None:
             return f"expected field {case.field}, got {div.field}"
         if case.minimal_args is not None and tuple(div.args_repr) != case.minimal_args:
             return f"expected minimal args {case.minimal_args}, got {div.args_repr}"
+    expectations = (
+        ("resource", case.expect_resource_regression),
+        ("mem", case.expect_mem_regression),
+        ("cpu", case.expect_cpu_regression),
+        ("scaling", case.expect_scaling_regression),
+    )
+    if any(expected is not None for _, expected in expectations):
+        resources = result.resources
+        if resources is None:
+            return "expected resource profile, got None"
+        actual = {
+            "resource": resources.has_regression,
+            "mem": resources.mem_regression,
+            "cpu": resources.cpu_regression,
+            "scaling": bool(resources.scaling and resources.scaling.scaling_regression),
+        }
+        for label, expected in expectations:
+            if expected is not None and actual[label] != expected:
+                return f"expected {label} regression {expected}, got {actual[label]}"
     return None
 
 

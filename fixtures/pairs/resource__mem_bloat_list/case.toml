@@ -1,0 +1,7 @@
+function = "sum_squares"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = true
+expect_mem_regression = true
+
+[strategy]
+xs = "st.lists(st.integers(min_value=-100, max_value=100), max_size=10)"

@@ -1,0 +1,9 @@
+function = "normalize_labels"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = false
+expect_mem_regression = false
+expect_cpu_regression = false
+expect_scaling_regression = false
+
+[strategy]
+labels = "st.lists(st.text(alphabet=' abAB', max_size=12), max_size=10)"

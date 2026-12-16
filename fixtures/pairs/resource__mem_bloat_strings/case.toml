@@ -1,0 +1,8 @@
+function = "count_long_words"
+expect = "NO_DIVERGENCE_FOUND"
+expect_resource_regression = true
+expect_mem_regression = true
+
+[strategy]
+words = "st.lists(st.text(alphabet='abcXYZ 012', max_size=10), max_size=10)"
+min_len = "st.integers(min_value=1, max_value=6)"
