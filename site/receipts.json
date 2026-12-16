@@ -1,0 +1,536 @@
+{
+  "pr1": {
+    "base_sha": "62b9751b7ae9df81f300919e120aaccb6ca9d58e",
+    "config": {
+      "compare_messages": false,
+      "float_tol": null,
+      "max_examples": 500,
+      "time_budget_s": 20.0,
+      "timeout_s": 2.0
+    },
+    "elapsed_s": 1.468,
+    "head_sha": "18f075321e3f89962b38a7c29215df316a092c9f",
+    "repo": "Versa03/seam",
+    "results": [
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": {
+          "args_encoded": {
+            "t": "tuple",
+            "v": [
+              {
+                "t": "tuple",
+                "v": [
+                  {
+                    "t": "str",
+                    "v": "_"
+                  }
+                ]
+              },
+              {
+                "t": "dict",
+                "v": []
+              }
+            ]
+          },
+          "args_repr": [
+            "'_'"
+          ],
+          "field": "value",
+          "kwargs_repr": {},
+          "new": {
+            "exc_msg": null,
+            "exc_type": null,
+            "io_event": null,
+            "kind": "return",
+            "mutated_repr": "(('_',), {})",
+            "value_repr": "''"
+          },
+          "old": {
+            "exc_msg": null,
+            "exc_type": null,
+            "io_event": null,
+            "kind": "return",
+            "mutated_repr": "(('_',), {})",
+            "value_repr": "'_'"
+          },
+          "shrunk": true
+        },
+        "elapsed_s": 0.578,
+        "id": "demo/sample_pkg/textkit.py::camelize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 14,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "camelize",
+        "queued_via": null,
+        "reason": null,
+        "repro": "seam repro --receipt receipt.json --fn demo/sample_pkg/textkit.py::camelize",
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "text=st.one_of(st.sampled_from(['', '_', '(?:^|_)(.)']), st.text(max_size=40)), uppercase_first_letter=st.from_type(bool)",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "DIVERGENCE"
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::ordinal",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinal",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::ordinalize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinalize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::register_rule",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "register_rule",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      }
+    ],
+    "schema": "seam/v1",
+    "seed": 1729,
+    "started_at": "2026-12-16T13:28:37Z",
+    "tool_version": "0.1.0",
+    "totals": {
+      "divergence": 1,
+      "no_divergence_found": 0,
+      "skipped": 3,
+      "unverifiable": 0
+    }
+  },
+  "pr2_followup": {
+    "base_sha": "62b9751b7ae9df81f300919e120aaccb6ca9d58e",
+    "config": {
+      "compare_messages": false,
+      "float_tol": null,
+      "max_examples": 500,
+      "time_budget_s": 20.0,
+      "timeout_s": 2.0
+    },
+    "elapsed_s": 2.0,
+    "head_sha": "cc47403965d6d644c9195f5dd04be3955d699f28",
+    "repo": "Versa03/seam",
+    "results": [
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::camelize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "camelize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.735,
+        "id": "demo/sample_pkg/textkit.py::ordinal",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinal",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "number=st.one_of(st.sampled_from([0, 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 99, 100, 101]), st.from_type(int))",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      },
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.281,
+        "id": "demo/sample_pkg/textkit.py::ordinalize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinalize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "number=st.from_type(int)",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::register_rule",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "register_rule",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      }
+    ],
+    "schema": "seam/v1",
+    "seed": 1729,
+    "started_at": "2026-12-16T13:28:42Z",
+    "tool_version": "0.1.0",
+    "totals": {
+      "divergence": 0,
+      "no_divergence_found": 2,
+      "skipped": 2,
+      "unverifiable": 0
+    }
+  },
+  "pr2_initial": {
+    "base_sha": "62b9751b7ae9df81f300919e120aaccb6ca9d58e",
+    "config": {
+      "compare_messages": false,
+      "float_tol": null,
+      "max_examples": 500,
+      "time_budget_s": 20.0,
+      "timeout_s": 2.0
+    },
+    "elapsed_s": 1.625,
+    "head_sha": "c38a8d21ffad3a9fe3492d20b6dff6c35c0c728b",
+    "repo": "Versa03/seam",
+    "results": [
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::camelize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "camelize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": {
+          "new_branch_pct": 100.0,
+          "old_branch_pct": 100.0,
+          "old_unreached": [],
+          "tests_branch_pct": null
+        },
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.735,
+        "id": "demo/sample_pkg/textkit.py::ordinal",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 500,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinal",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "modified",
+        "strategy": {
+          "cache_key": null,
+          "expr": "number=st.one_of(st.sampled_from([0, 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 99, 100, 101]), st.from_type(int))",
+          "model": null,
+          "rejection_rate": null,
+          "rounds": 0,
+          "source": "from_type"
+        },
+        "verdict": "NO_DIVERGENCE_FOUND"
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::ordinalize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinalize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::register_rule",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "register_rule",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      }
+    ],
+    "schema": "seam/v1",
+    "seed": 1729,
+    "started_at": "2026-12-16T13:28:39Z",
+    "tool_version": "0.1.0",
+    "totals": {
+      "divergence": 0,
+      "no_divergence_found": 1,
+      "skipped": 3,
+      "unverifiable": 0
+    }
+  },
+  "pr3": {
+    "base_sha": "62b9751b7ae9df81f300919e120aaccb6ca9d58e",
+    "config": {
+      "compare_messages": false,
+      "float_tol": null,
+      "max_examples": 500,
+      "time_budget_s": 20.0,
+      "timeout_s": 2.0
+    },
+    "elapsed_s": 0.266,
+    "head_sha": "b3616b4361bdc2ca610cfb6f0228416d050fce6a",
+    "repo": "Versa03/seam",
+    "results": [
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::camelize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "camelize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::ordinal",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinal",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": null,
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::ordinalize",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [],
+        "qualname": "ordinalize",
+        "queued_via": null,
+        "reason": null,
+        "repro": null,
+        "status": "skipped",
+        "strategy": null,
+        "verdict": null
+      },
+      {
+        "coverage": null,
+        "detail": "new line 32: calls logging.getLogger",
+        "divergence": null,
+        "elapsed_s": 0.0,
+        "id": "demo/sample_pkg/textkit.py::register_rule",
+        "inconclusive": 0,
+        "inputs_rejected": 0,
+        "inputs_run": 0,
+        "old_path": null,
+        "path": "demo/sample_pkg/textkit.py",
+        "purity_flags": [
+          {
+            "code": "io_static",
+            "detail": "calls logging.getLogger",
+            "line": 32,
+            "side": "new"
+          },
+          {
+            "code": "io_static",
+            "detail": "calls logging.getLogger(__name__).debug",
+            "line": 32,
+            "side": "new"
+          },
+          {
+            "code": "global_state",
+            "detail": "writes IRREGULAR_RULES[singular.lower()]",
+            "line": 35,
+            "side": "new"
+          },
+          {
+            "code": "global_state",
+            "detail": "writes IRREGULAR_RULES[singular.lower()]",
+            "line": 31,
+            "side": "old"
+          }
+        ],
+        "qualname": "register_rule",
+        "queued_via": null,
+        "reason": "io_static",
+        "repro": null,
+        "status": "modified",
+        "strategy": null,
+        "verdict": "UNVERIFIABLE"
+      }
+    ],
+    "schema": "seam/v1",
+    "seed": 1729,
+    "started_at": "2026-12-16T13:28:40Z",
+    "tool_version": "0.1.0",
+    "totals": {
+      "divergence": 0,
+      "no_divergence_found": 0,
+      "skipped": 3,
+      "unverifiable": 1
+    }
+  }
+}

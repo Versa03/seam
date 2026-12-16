@@ -2,8 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](pyproject.toml)
+[![Live Demo](https://img.shields.io/badge/demo-versa03.github.io%2Fseam-f59e0b.svg)](https://versa03.github.io/seam/)
 
-Differential fuzzing receipts for Python refactor pull requests.
+Differential fuzzing receipts for Python refactor pull requests. [Try the live demo](https://versa03.github.io/seam/).
 
 Seam checks refactor PRs that claim "no behavior change". For every changed Python function between two git refs, it runs the old and new versions side by side on generated inputs and writes a structured receipt (`receipt.json` and `receipt.md`).
 

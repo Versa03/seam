@@ -1,0 +1,619 @@
+const DISCLAIMER =
+  "NO DIVERGENCE FOUND means these inputs found no difference. It is not proof of equivalence.";
+
+const REASON_TEXT = {
+  io_static: "Calls file, network, or process APIs.",
+  io_observed: "Did IO while running.",
+  time_or_random: "Reads the clock or unseeded randomness.",
+  global_state: "Reads or writes module or global state.",
+  needs_receiver: "A method that needs an object instance (not supported yet).",
+  nondeterministic: "Gave different results on identical inputs.",
+  signature_changed: "The call signature changed incompatibly.",
+  no_strategy: "Could not generate valid inputs.",
+  insufficient_inputs: "Fewer than 100 valid inputs ran.",
+  import_failed: "The module failed to import on base or head.",
+  budget_exhausted: "Not run within the time budget.",
+};
+
+const TAXONOMY = [
+  { code: "io_static", cat: "purity", text: REASON_TEXT.io_static },
+  { code: "io_observed", cat: "purity", text: REASON_TEXT.io_observed },
+  { code: "time_or_random", cat: "purity", text: REASON_TEXT.time_or_random },
+  { code: "global_state", cat: "purity", text: REASON_TEXT.global_state },
+  { code: "nondeterministic", cat: "execution", text: REASON_TEXT.nondeterministic },
+  { code: "import_failed", cat: "execution", text: REASON_TEXT.import_failed },
+  { code: "insufficient_inputs", cat: "execution", text: REASON_TEXT.insufficient_inputs },
+  { code: "needs_receiver", cat: "strategy", text: REASON_TEXT.needs_receiver },
+  { code: "signature_changed", cat: "strategy", text: REASON_TEXT.signature_changed },
+  { code: "no_strategy", cat: "strategy", text: REASON_TEXT.no_strategy },
+  { code: "budget_exhausted", cat: "budget", text: REASON_TEXT.budget_exhausted },
+];
+
+const FIELD_TEXT = {
+  kind: "outcome differs",
+  exc_type: "exception types differ",
+  message: "exception messages differ",
+  value: "returns differ",
+  mutation: "argument mutation differs",
+};
+
+const PRESETS = {
+  pr1: {
+    receiptKey: "pr1",
+    number: "PR #1",
+    branch: "demo/divergence-camelize",
+    title: "refactor: replace regex in camelize with split",
+    url: "https://github.com/Versa03/seam/pull/1",
+    unitTests: "Unit tests: 17/17 passed",
+    timing: "Sticky receipt posted in 56 s",
+    commentMeta: "comment #7772196824 · sticky <!-- seam:v1 -->",
+    caption:
+      "Every unit test passes, yet Seam catches camelize('_') returning '' instead of '_' in 14 inputs and emits a copy-pasteable pytest regression test.",
+    diff: [
+      "@@ -8,7 +8,8 @@ def camelize(text: str, uppercase_first_letter: bool = True) -> str:",
+      '     """Convert snake_case words into CamelCase."""',
+      "-    if uppercase_first_letter:",
+      '-        return re.sub(r"(?:^|_)(.)", lambda match: match.group(1).upper(), text)',
+      "-    return text[:1].lower() + camelize(text)[1:]",
+      '+    camel = "".join(part[:1].upper() + part[1:] for part in text.split("_"))',
+      "+    if uppercase_first_letter:",
+      "+        return camel",
+      "+    return camel[:1].lower() + camel[1:]",
+    ],
+  },
+  pr2_initial: {
+    receiptKey: "pr2_initial",
+    number: "PR #2",
+    branch: "demo/clean-ordinal",
+    title: "refactor: clarify ordinal suffix lookup",
+    url: "https://github.com/Versa03/seam/pull/2",
+    unitTests: "Unit tests: 17/17 passed",
+    timing: "Sticky receipt posted in 43 s",
+    commentMeta: "comment #7772193459 · sticky <!-- seam:v1 -->",
+    caption:
+      "Behavior-preserving refactor of ordinal. Seam runs 500 inputs at 100% branch coverage and reports NO DIVERGENCE FOUND.",
+    diff: [
+      "@@ -14,7 +14,9 @@ def ordinal(number: int) -> str:",
+      '     """Return the English ordinal suffix for an integer."""',
+      "-    value = abs(int(number))",
+      "-    if value % 100 in (11, 12, 13):",
+      '-        return "th"',
+      '-    return {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")',
+      "+    n = abs(int(number))",
+      "+    last_two = n % 100",
+      "+    if 11 <= last_two <= 13:",
+      '+        return "th"',
+      '+    suffixes = {1: "st", 2: "nd", 3: "rd"}',
+      '+    return suffixes.get(n % 10, "th")',
+    ],
+  },
+  pr2_followup: {
+    receiptKey: "pr2_followup",
+    number: "PR #2",
+    branch: "demo/clean-ordinal",
+    title: "refactor: clarify ordinal suffix lookup",
+    url: "https://github.com/Versa03/seam/pull/2",
+    unitTests: "Unit tests: 17/17 passed",
+    timing: "Updated same comment in 77 s (count = 1)",
+    commentMeta: "comment #7772193459 · updated in place <!-- seam:v1 -->",
+    caption:
+      "Follow-up push refactored ordinalize to an f-string. Workflow B updated comment #7772193459 in place with zero duplicate comments.",
+    diff: [
+      "@@ -14,13 +14,15 @@ def ordinal(number: int) -> str:",
+      '     """Return the English ordinal suffix for an integer."""',
+      "-    value = abs(int(number))",
+      "-    if value % 100 in (11, 12, 13):",
+      '-        return "th"',
+      '-    return {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")',
+      "+    n = abs(int(number))",
+      "+    last_two = n % 100",
+      "+    if 11 <= last_two <= 13:",
+      '+        return "th"',
+      '+    suffixes = {1: "st", 2: "nd", 3: "rd"}',
+      '+    return suffixes.get(n % 10, "th")',
+      "",
+      " def ordinalize(number: int) -> str:",
+      '     """Format an integer with its English ordinal suffix."""',
+      '-    return "{}{}".format(number, ordinal(number))',
+      '+    return f"{number}{ordinal(number)}"',
+    ],
+  },
+  pr3: {
+    receiptKey: "pr3",
+    number: "PR #3",
+    branch: "demo/impure-register-rule",
+    title: "refactor: log irregular rule registrations",
+    url: "https://github.com/Versa03/seam/pull/3",
+    unitTests: "Unit tests: 17/17 passed",
+    timing: "Sticky receipt posted in 45 s",
+    commentMeta: "comment #7772197012 · sticky <!-- seam:v1 -->",
+    caption:
+      "Static purity gate catches logging.getLogger before running any worker and posts an honest UNVERIFIABLE(io_static) verdict with a neutral check run.",
+    diff: [
+      "@@ -1,4 +1,5 @@",
+      "+import logging",
+      " import re",
+      "@@ -27,5 +28,8 @@ def register_rule(singular: str, plural: str) -> None:",
+      '     """Record an irregular word mapping in module state."""',
+      "+    logging.getLogger(__name__).debug(",
+      '+        "registering rule %s -> %s", singular, plural',
+      "+    )",
+      "     IRREGULAR_RULES[singular.lower()] = plural.lower()",
+    ],
+  },
+};
+
+let receipts = {};
+let activeScenario = "pr1";
+let pr2Followup = false;
+let activeView = "rendered";
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function fmtPct(value) {
+  if (value === null || value === undefined) return "-";
+  const rounded = Math.round(Number(value) * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+}
+
+function verdictOrder(verdict) {
+  if (verdict === "DIVERGENCE") return 0;
+  if (verdict === "UNVERIFIABLE") return 1;
+  if (verdict === "NO_DIVERGENCE_FOUND") return 2;
+  return 3;
+}
+
+function checkConclusion(receipt, failOnDivergence = true) {
+  const t = receipt.totals || {};
+  const d = t.divergence || 0;
+  const n = t.no_divergence_found || 0;
+  const u = t.unverifiable || 0;
+  if (d > 0) {
+    return {
+      conclusion: failOnDivergence ? "failure" : "neutral",
+      title: `${d} divergence${d === 1 ? "" : "s"} found`,
+    };
+  }
+  if (n > 0) {
+    const extra = u > 0 ? `, ${u} unverifiable` : "";
+    return {
+      conclusion: "success",
+      title: `No divergence found (${n} checked${extra})`,
+    };
+  }
+  if (u > 0) {
+    return {
+      conclusion: "neutral",
+      title: `All ${u} changed function${u === 1 ? "" : "s"} unverifiable`,
+    };
+  }
+  return { conclusion: "neutral", title: "No behavior changes to check" };
+}
+
+function moduleFromPath(path) {
+  let p = path.endsWith(".py") ? path.slice(0, -3) : path;
+  if (p.startsWith("src/")) p = p.slice(4);
+  if (p.endsWith("/__init__")) p = p.slice(0, -"/__init__".length);
+  return p.replaceAll("/", ".");
+}
+
+function formatCall(result) {
+  const div = result.divergence;
+  if (!div) return "";
+  const parts = [...(div.args_repr || [])];
+  for (const [k, v] of Object.entries(div.kwargs_repr || {}).sort()) {
+    parts.push(`${k}=${v}`);
+  }
+  return `${result.qualname}(${parts.join(", ")})`;
+}
+
+function formatObs(obs) {
+  if (!obs) return "";
+  if (obs.kind === "return") return `returns ${obs.value_repr ?? "None"}`;
+  if (obs.kind === "raise") {
+    const shortExc = (obs.exc_type || "Exception").split(".").pop();
+    return `raises ${shortExc}`;
+  }
+  if (obs.kind === "timeout") return "timed out";
+  if (obs.kind === "crash") return "crashed";
+  return String(obs.kind || "");
+}
+
+function buildSnippet(result) {
+  const div = result.divergence;
+  if (!div || result.verdict !== "DIVERGENCE") return null;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(result.qualname || "")) return null;
+  const mod = moduleFromPath(result.path || "");
+  if (!mod) return null;
+  const call = formatCall(result);
+  if (div.old && div.old.kind === "return" && div.old.value_repr !== null) {
+    return [
+      `from ${mod} import ${result.qualname}`,
+      "",
+      "",
+      `def test_${result.qualname}_keeps_old_behavior():`,
+      `    _seam_result = ${call}`,
+      `    assert _seam_result == ${div.old.value_repr}`,
+    ].join("\n");
+  }
+  return null;
+}
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const old = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => {
+      button.textContent = old;
+    }, 1200);
+  } catch {
+    button.textContent = "Copy failed";
+  }
+}
+
+function renderReceiptInto(container, receipt) {
+  container.replaceChildren();
+
+  const title = el("h3", "receipt-title");
+  title.append("Behavior Receipt · ");
+  title.append(el("code", "", (receipt.base_sha || "").slice(0, 7)));
+  title.append(" -> ");
+  title.append(el("code", "", (receipt.head_sha || "").slice(0, 7)));
+  container.append(title);
+
+  const t = receipt.totals || {};
+  const divCount = t.divergence || 0;
+  const totals = el(
+    "p",
+    "receipt-totals",
+    `${divCount} divergence${divCount === 1 ? "" : "s"} · ${t.no_divergence_found || 0} no divergence found · ${t.unverifiable || 0} unverifiable · ${t.skipped || 0} skipped · ${Math.round(receipt.elapsed_s || 0)} s`
+  );
+  container.append(totals);
+
+  const ordered = [...(receipt.results || [])].sort(
+    (a, b) => verdictOrder(a.verdict) - verdictOrder(b.verdict) || a.id.localeCompare(b.id)
+  );
+
+  const tableWrap = el("div", "receipt-table-wrap");
+  const table = el("table", "receipt-table");
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const h of ["Function", "Verdict", "Inputs", "Branch cov (old -> new)"]) {
+    headRow.append(el("th", "", h));
+  }
+  thead.append(headRow);
+  table.append(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const r of ordered) {
+    const tr = document.createElement("tr");
+    const fnTd = document.createElement("td");
+    fnTd.append(el("code", "", r.id));
+    tr.append(fnTd);
+
+    let label = `- ${(r.status || "skipped").toUpperCase()}`;
+    if (r.verdict === "DIVERGENCE") label = "🔴 DIVERGENCE";
+    else if (r.verdict === "NO_DIVERGENCE_FOUND") label = "🟢 NO DIVERGENCE FOUND";
+    else if (r.verdict === "UNVERIFIABLE") {
+      const text = REASON_TEXT[r.reason] || "";
+      label = text ? `⚪ UNVERIFIABLE: ${text}` : "⚪ UNVERIFIABLE";
+    }
+    tr.append(el("td", "", label));
+    tr.append(el("td", "", r.inputs_run ? String(r.inputs_run) : ""));
+    const cov = r.coverage;
+    const covText =
+      cov && (cov.old_branch_pct !== null || cov.new_branch_pct !== null)
+        ? `${fmtPct(cov.old_branch_pct)} -> ${fmtPct(cov.new_branch_pct)}`
+        : "";
+    tr.append(el("td", "", covText));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  tableWrap.append(table);
+  container.append(tableWrap);
+
+  for (const r of ordered) {
+    if (!r.verdict) continue;
+    const details = el("details", "receipt-details");
+    if (r.verdict === "DIVERGENCE") details.open = true;
+
+    const summary = document.createElement("summary");
+    if (r.verdict === "DIVERGENCE" && r.divergence) {
+      summary.textContent = `🔴 ${r.qualname}: ${FIELD_TEXT[r.divergence.field] || "differs"}`;
+    } else if (r.verdict === "NO_DIVERGENCE_FOUND") {
+      const pct = r.coverage ? fmtPct(r.coverage.old_branch_pct) : "";
+      summary.textContent = `🟢 ${r.qualname}: ${r.inputs_run} inputs${pct ? `, ${pct} branches` : ""}`;
+    } else if (r.verdict === "UNVERIFIABLE") {
+      summary.textContent = `⚪ ${r.qualname}: ${REASON_TEXT[r.reason] || r.reason || ""}`;
+    }
+    details.append(summary);
+
+    const kv = el("div", "detail-kv");
+    if (r.verdict === "DIVERGENCE" && r.divergence) {
+      const rows = [
+        ["Input", formatCall(r)],
+        ["Old", formatObs(r.divergence.old)],
+        ["New", formatObs(r.divergence.new)],
+        ["Field", r.divergence.field],
+      ];
+      if (r.strategy && r.strategy.expr) {
+        rows.push(["Strategy", `${r.strategy.expr} (${r.strategy.source})`]);
+      }
+      for (const [k, v] of rows) {
+        const row = el("div", "detail-row");
+        row.append(el("span", "k", `${k}:`));
+        row.append(el("code", "", v));
+        kv.append(row);
+      }
+
+      const reproCmd = r.repro || `seam repro --receipt receipt.json --fn ${r.id}`;
+      const reproRow = el("div", "detail-row");
+      reproRow.append(el("span", "k", "Repro:"));
+      reproRow.append(el("code", "", reproCmd));
+      const copyRepro = el("button", "copy-btn", "Copy");
+      copyRepro.type = "button";
+      copyRepro.addEventListener("click", () => copyText(reproCmd, copyRepro));
+      reproRow.append(copyRepro);
+      kv.append(reproRow);
+
+      const snippet = buildSnippet(r);
+      if (snippet) {
+        const wrap = el("div", "snippet-wrap");
+        const head = el("div", "snippet-head");
+        head.append(el("span", "", "pytest regression snippet"));
+        const copySnip = el("button", "copy-btn", "Copy");
+        copySnip.type = "button";
+        copySnip.addEventListener("click", () => copyText(snippet, copySnip));
+        head.append(copySnip);
+        wrap.append(head);
+        const pre = el("pre", "snippet-code", snippet);
+        wrap.append(pre);
+        kv.append(wrap);
+      }
+    } else if (r.verdict === "NO_DIVERGENCE_FOUND") {
+      const row = el("div", "detail-row");
+      row.append(el("span", "k", "Inputs:"));
+      row.append(el("span", "", `${r.inputs_run} run, ${r.inputs_rejected || 0} rejected, ${r.inconclusive || 0} inconclusive`));
+      kv.append(row);
+      if (r.coverage) {
+        const covRow = el("div", "detail-row");
+        covRow.append(el("span", "k", "Coverage:"));
+        covRow.append(el("span", "", `${fmtPct(r.coverage.old_branch_pct)} old -> ${fmtPct(r.coverage.new_branch_pct)} new`));
+        kv.append(covRow);
+      }
+    } else if (r.verdict === "UNVERIFIABLE") {
+      const rRow = el("div", "detail-row");
+      rRow.append(el("span", "k", "Reason:"));
+      rRow.append(el("code", "", r.reason || ""));
+      rRow.append(el("span", "", REASON_TEXT[r.reason] || ""));
+      kv.append(rRow);
+      if (r.detail) {
+        const dRow = el("div", "detail-row");
+        dRow.append(el("span", "k", "Detail:"));
+        dRow.append(el("code", "", r.detail));
+        kv.append(dRow);
+      }
+    }
+    details.append(kv);
+    container.append(details);
+  }
+
+  const footer = el("div", "receipt-footer");
+  footer.append(el("div", "", DISCLAIMER));
+  footer.append(el("div", "", `Seed ${receipt.seed} · seam ${receipt.tool_version || "0.1.0"}`));
+  container.append(footer);
+}
+
+function validateReceiptClient(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("root must be a JSON object");
+  }
+  if (data.schema !== "seam/v1") {
+    throw new Error("schema must be 'seam/v1'");
+  }
+  if (!/^[0-9a-fA-F]{7,64}$/.test(String(data.base_sha || ""))) {
+    throw new Error("base_sha must be 7-64 hex characters");
+  }
+  if (!/^[0-9a-fA-F]{7,64}$/.test(String(data.head_sha || ""))) {
+    throw new Error("head_sha must be 7-64 hex characters");
+  }
+  if (!Array.isArray(data.results)) {
+    throw new Error("results must be a list");
+  }
+  if (data.results.length > 500) {
+    throw new Error("results exceeds 500 entry cap");
+  }
+  const counts = { divergence: 0, no_divergence_found: 0, unverifiable: 0, skipped: 0 };
+  for (const r of data.results) {
+    if (!r || typeof r !== "object") throw new Error("result entry must be an object");
+    if (r.verdict === "DIVERGENCE") counts.divergence += 1;
+    else if (r.verdict === "NO_DIVERGENCE_FOUND") counts.no_divergence_found += 1;
+    else if (r.verdict === "UNVERIFIABLE") counts.unverifiable += 1;
+    if (r.status === "skipped") counts.skipped += 1;
+  }
+  const t = data.totals || {};
+  for (const key of Object.keys(counts)) {
+    if (t[key] !== counts[key]) {
+      throw new Error(`totals.${key} (${t[key]}) does not match results count (${counts[key]})`);
+    }
+  }
+  return data;
+}
+
+function renderDiff(lines) {
+  const pre = document.getElementById("pr-diff");
+  pre.replaceChildren();
+  for (const line of lines) {
+    let cls = "diff-ctx";
+    if (line.startsWith("+")) cls = "diff-add";
+    else if (line.startsWith("-")) cls = "diff-del";
+    else if (line.startsWith("@@")) cls = "diff-hunk";
+    pre.append(el("span", `diff-line ${cls}`, line));
+  }
+}
+
+function renderActiveScenario() {
+  const presetPane = document.getElementById("workbench-presets");
+  const customPane = document.getElementById("workbench-custom");
+
+  if (activeScenario === "custom") {
+    presetPane.classList.add("hidden");
+    customPane.classList.remove("hidden");
+    return;
+  }
+  presetPane.classList.remove("hidden");
+  customPane.classList.add("hidden");
+
+  const presetKey = activeScenario === "pr2" ? (pr2Followup ? "pr2_followup" : "pr2_initial") : activeScenario;
+  const spec = PRESETS[presetKey];
+  const receipt = receipts[spec.receiptKey];
+  if (!receipt) return;
+
+  document.getElementById("pr-number").textContent = spec.number;
+  document.getElementById("pr-branch").textContent = spec.branch;
+  document.getElementById("pr-title").textContent = spec.title;
+  document.getElementById("pr-link").href = spec.url;
+  document.getElementById("pr-unit-tests").textContent = spec.unitTests;
+  document.getElementById("pr-timing").textContent = spec.timing;
+  document.getElementById("comment-meta").textContent = spec.commentMeta;
+  document.getElementById("diff-sha").textContent = `${receipt.base_sha.slice(0, 7)} -> ${receipt.head_sha.slice(0, 7)}`;
+  document.getElementById("pr-caption").textContent = spec.caption;
+
+  const followupBanner = document.getElementById("followup-banner");
+  const followupToggle = document.getElementById("followup-toggle");
+  if (activeScenario === "pr2") {
+    followupBanner.classList.remove("hidden");
+    followupToggle.textContent = pr2Followup ? "Reset to initial PR commit" : "Simulate follow-up push";
+  } else {
+    followupBanner.classList.add("hidden");
+  }
+
+  renderDiff(spec.diff);
+
+  const check = checkConclusion(receipt, true);
+  const pill = document.getElementById("check-pill");
+  pill.className = `check-pill check-${check.conclusion}`;
+  pill.textContent = `Seam Behavior Receipt: ${check.conclusion} (${check.title})`;
+
+  renderReceiptInto(document.getElementById("receipt-rendered"), receipt);
+  document.getElementById("receipt-json").textContent = JSON.stringify(receipt, null, 2);
+
+  document.getElementById("receipt-rendered").classList.toggle("hidden", activeView !== "rendered");
+  document.getElementById("receipt-json").classList.toggle("hidden", activeView !== "json");
+}
+
+function renderTaxonomy(filter = "all") {
+  const grid = document.getElementById("taxonomy-grid");
+  grid.replaceChildren();
+  const items = filter === "all" ? TAXONOMY : TAXONOMY.filter((i) => i.cat === filter);
+  for (const item of items) {
+    const card = el("div", "tax-card");
+    const top = el("div", "tax-top");
+    top.append(el("code", "tax-code", item.code));
+    top.append(el("span", "tax-cat", item.cat));
+    card.append(top);
+    card.append(el("p", "", item.text));
+    grid.append(card);
+  }
+}
+
+function wireEvents() {
+  for (const btn of document.querySelectorAll(".tab")) {
+    btn.addEventListener("click", () => {
+      activeScenario = btn.dataset.scenario;
+      for (const other of document.querySelectorAll(".tab")) {
+        const isMe = other === btn;
+        other.classList.toggle("active", isMe);
+        other.setAttribute("aria-selected", String(isMe));
+      }
+      renderActiveScenario();
+    });
+  }
+
+  for (const btn of document.querySelectorAll(".switch-btn")) {
+    btn.addEventListener("click", () => {
+      activeView = btn.dataset.view;
+      for (const other of document.querySelectorAll(".switch-btn")) {
+        other.classList.toggle("active", other === btn);
+      }
+      renderActiveScenario();
+    });
+  }
+
+  document.getElementById("followup-toggle").addEventListener("click", () => {
+    pr2Followup = !pr2Followup;
+    renderActiveScenario();
+  });
+
+  for (const btn of document.querySelectorAll(".filter-btn")) {
+    btn.addEventListener("click", () => {
+      for (const other of document.querySelectorAll(".filter-btn")) {
+        other.classList.toggle("active", other === btn);
+      }
+      renderTaxonomy(btn.dataset.filter);
+    });
+  }
+
+  for (const btn of document.querySelectorAll("[data-copy-target]")) {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.copyTarget);
+      if (target) copyText(target.textContent.trim(), btn);
+    });
+  }
+
+  document.getElementById("load-sample-json").addEventListener("click", () => {
+    if (!receipts.pr1) return;
+    document.getElementById("custom-json-input").value = JSON.stringify(receipts.pr1, null, 2);
+    runCustomValidation();
+  });
+
+  document.getElementById("render-custom-btn").addEventListener("click", runCustomValidation);
+}
+
+function runCustomValidation() {
+  const raw = document.getElementById("custom-json-input").value.trim();
+  const msg = document.getElementById("custom-validation-msg");
+  const pill = document.getElementById("custom-check-pill");
+  const out = document.getElementById("custom-receipt-rendered");
+  if (!raw) {
+    msg.className = "validation-msg validation-err";
+    msg.textContent = "Paste JSON first.";
+    return;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const valid = validateReceiptClient(parsed);
+    const check = checkConclusion(valid, false);
+    msg.className = "validation-msg validation-ok";
+    msg.textContent = "Valid seam/v1 schema.";
+    pill.className = `check-pill check-${check.conclusion}`;
+    pill.textContent = `Check run: ${check.conclusion} (${check.title})`;
+    renderReceiptInto(out, valid);
+  } catch (err) {
+    msg.className = "validation-msg validation-err";
+    msg.textContent = `Rejected: ${err.message}`;
+    pill.className = "check-pill check-failure";
+    pill.textContent = "Validation failed";
+  }
+}
+
+async function init() {
+  renderTaxonomy("all");
+  wireEvents();
+  try {
+    const resp = await fetch("receipts.json");
+    receipts = await resp.json();
+    renderActiveScenario();
+  } catch {
+    document.getElementById("receipt-rendered").textContent =
+      "Unable to load receipts.json. Serve site/ over HTTP or open the deployed GitHub Pages URL.";
+  }
+}
+
+init();
