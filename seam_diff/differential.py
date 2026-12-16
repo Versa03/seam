@@ -23,9 +23,11 @@ from seam_diff.model import (
     Observation,
     PurityReport,
     Reason,
+    ResourceProfile,
     Verdict,
     module_name,
 )
+from seam_diff.profile import TopKSampler, profile_function
 from seam_diff.strategy import StrategyPlan
 
 if TYPE_CHECKING:
@@ -55,6 +57,7 @@ class _RunState:
         self.known_inputs: dict[Any, tuple[tuple, dict]] = {}
         self.cap_hit = False
         self.unsat_detail: str | None = None
+        self.sampler: TopKSampler | None = None
 
 
 def _input_key(args: tuple, kwargs: dict) -> tuple:
@@ -180,13 +183,14 @@ def run_function(pair: FunctionPair, plan: StrategyPlan, old: Any, new: Any, old
 
     def finish(verdict: Verdict, reason: Reason | None = None, detail: str | None = None,
                coverage: Coverage | None = None, divergence: Divergence | None = None,
-               state: _RunState | None = None, repro: str | None = None) -> FunctionResult:
+               state: _RunState | None = None, repro: str | None = None,
+               resources: ResourceProfile | None = None) -> FunctionResult:
         st = state or _RunState()
         return FunctionResult(
             pair=pair, verdict=verdict, reason=reason, detail=detail,
             inputs_run=st.inputs_run, inputs_rejected=st.inputs_rejected,
             inconclusive=st.inconclusive, coverage=coverage, strategy=plan.info,
-            divergence=divergence, purity=purity, repro=repro,
+            divergence=divergence, purity=purity, resources=resources, repro=repro,
             elapsed_s=time.monotonic() - started,
         )
 
@@ -207,6 +211,8 @@ def run_function(pair: FunctionPair, plan: StrategyPlan, old: Any, new: Any, old
 
     # 3. differential
     state = _RunState()
+    if cfg.profile_resources:
+        state.sampler = TopKSampler(k=5)
     old.cov_start(old_module)
     new.cov_start(new_module)
     diff_start = time.perf_counter()
@@ -260,6 +266,9 @@ def run_function(pair: FunctionPair, plan: StrategyPlan, old: Any, new: Any, old
                 state.inputs_run += 1
                 if old_obs.kind == "raise" and new_obs.kind == "raise":
                     state.inputs_rejected += 1
+                if (state.sampler is not None
+                        and old_obs.kind == "return" and new_obs.kind == "return"):
+                    state.sampler.add(ca.args, ca.kwargs)
             return
         if in_generate:
             state.inputs_run += 1
@@ -362,4 +371,11 @@ def run_function(pair: FunctionPair, plan: StrategyPlan, old: Any, new: Any, old
             detail = f"{detail}; {state.unsat_detail}"
         return finish(Verdict.UNVERIFIABLE, Reason.INSUFFICIENT_INPUTS, detail,
                       coverage=coverage, state=state)
-    return finish(Verdict.NO_DIVERGENCE_FOUND, coverage=coverage, state=state)
+    resources: ResourceProfile | None = None
+    if cfg.profile_resources and state.sampler is not None:
+        try:
+            resources = profile_function(pair, old, new, state.sampler.samples(), cfg, seed)
+        except Exception:
+            resources = None
+    return finish(Verdict.NO_DIVERGENCE_FOUND, coverage=coverage, state=state,
+                  resources=resources)

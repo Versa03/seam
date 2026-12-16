@@ -12,6 +12,8 @@ import random
 import time
 from dataclasses import dataclass
 
+import pytest
+
 from seam_diff.differential import run_function
 from seam_diff.model import Config, FunctionPair, Observation, PurityReport, Reason, Span, Verdict
 from seam_diff.strategy import StrategyPlan, build_plan
@@ -730,3 +732,214 @@ def test_random_random_function_is_nondeterministic():
     result = run_function(pair, plan, *workers, cfg(), 1729, PURITY)
     assert result.verdict == Verdict.UNVERIFIABLE
     assert result.reason == Reason.NONDETERMINISTIC
+
+
+@dataclass(frozen=True)
+class FakeProfileStats:
+    kind: str = "return"
+    peak_mem_bytes: int = 10000
+    current_mem_bytes: int = 1000
+    cpu_median_us: float = 100.0
+    cpu_min_us: float = 90.0
+    cpu_max_us: float = 110.0
+    cpu_iqr_us: float = 10.0
+    repeats_run: int = 3
+    clock: str = "perf_counter"
+    io_event: str | None = None
+    exc_type: str | None = None
+
+
+class ProfileFakeWorker(FakeWorker):
+    def __init__(self, functions, *, profile_fn=None, **kwargs):
+        super().__init__(functions, **kwargs)
+        self.profile_fn = profile_fn or (
+            lambda module, qualname, args, kwargs: FakeProfileStats())
+        self.profile_calls = []
+        self.events = []
+
+    def profile(self, module, qualname, args, kwargs, seed, timeout_s, *,
+                repeats=5, budget_s=None):
+        self.events.append(("profile", module))
+        self.profile_calls.append((module, qualname, copy.deepcopy(args),
+                                   copy.deepcopy(kwargs), seed, timeout_s,
+                                   repeats, budget_s))
+        return self.profile_fn(module, qualname, args, kwargs)
+
+    def cov_stop(self, module, span):
+        self.events.append(("cov_stop", module))
+        return super().cov_stop(module, span)
+
+
+def profile_cfg(**overrides):
+    defaults = dict(max_examples=80, self_check_inputs=15, min_inputs=20,
+                    timeout_s=2.0, time_budget_s=120.0, shrink_cap_s=15.0)
+    defaults.update(overrides)
+    return cfg(**defaults)
+
+
+def test_profile_runs_only_on_no_divergence_found():
+    old_src = "def f(xs: list) -> int:\n    return len(xs)\n"
+
+    def f(xs):
+        return len(xs)
+
+    pair = make_pair(old_src, old_src, "f")
+    plan = build_plan(pair, {"xs": "st.lists(st.integers(0, 5), max_size=8)"})
+
+    def profile_fn(module, qualname, args, kwargs):
+        n = len(args[0])
+        return FakeProfileStats(peak_mem_bytes=100 + 2 * n, cpu_median_us=10.0 * n)
+
+    workers = tuple(ProfileFakeWorker({(MODULE, "f"): f}, profile_fn=profile_fn)
+                    for _ in range(3))
+    result = run_function(pair, plan, *workers, profile_cfg(), 1729, PURITY)
+    assert result.verdict == Verdict.NO_DIVERGENCE_FOUND, result.detail
+    assert result.resources is not None
+    assert result.resources.samples_profiled > 0
+    assert result.resources.scaling is not None
+    assert result.resources.scaling.param == "xs"
+    assert result.resources.scaling.sizes == (64, 256, 1024)
+    assert workers[0].profile_calls and workers[1].profile_calls
+    assert workers[2].profile_calls == []
+    module, qualname, args, kwargs, seed, timeout_s, repeats, budget_s = workers[0].profile_calls[0]
+    assert module == MODULE and qualname == "f"
+    assert timeout_s == pytest.approx(2.0)
+    assert budget_s == pytest.approx(0.5)
+
+    divergent_pair = slug_pair()
+    divergent_plan = slug_plan()
+    divergent_workers = (
+        ProfileFakeWorker({(MODULE, "slugify"): slug_old}),
+        ProfileFakeWorker({(MODULE, "slugify"): slug_new}),
+        ProfileFakeWorker({(MODULE, "slugify"): slug_old}),
+    )
+    divergent = run_function(divergent_pair, divergent_plan, *divergent_workers,
+                             profile_cfg(), 1729, PURITY)
+    assert divergent.verdict == Verdict.DIVERGENCE
+    assert divergent.resources is None
+    assert all(w.profile_calls == [] for w in divergent_workers)
+
+    broken_src = "def broken(a: int, b: int) -> int:\n    raise ValueError('nope')\n"
+
+    def broken(a, b):
+        raise ValueError("nope")
+
+    broken_pair = make_pair(broken_src, broken_src, "broken")
+    broken_plan = build_plan(broken_pair, {"a": "st.integers(0, 5)", "b": "st.integers(0, 5)"})
+    broken_workers = tuple(ProfileFakeWorker({(MODULE, "broken"): broken}) for _ in range(3))
+    unverifiable = run_function(broken_pair, broken_plan, *broken_workers,
+                                profile_cfg(), 1729, PURITY)
+    assert unverifiable.verdict == Verdict.UNVERIFIABLE
+    assert unverifiable.resources is None
+    assert all(w.profile_calls == [] for w in broken_workers)
+
+
+def test_legacy_worker_without_profile_gives_no_resources():
+    def add(a, b):
+        return a + b
+
+    old_src = "def add(a: int, b: int) -> int:\n    return a + b\n"
+    pair = make_pair(old_src, old_src, "add")
+    plan = build_plan(pair, {"a": "st.integers(0, 5)", "b": "st.integers(0, 5)"})
+    workers = tuple(FakeWorker({(MODULE, "add"): add}) for _ in range(3))
+    assert not any(callable(getattr(w, "profile", None)) for w in workers)
+    result = run_function(pair, plan, *workers, profile_cfg(), 1729, PURITY)
+    assert result.verdict == Verdict.NO_DIVERGENCE_FOUND
+    assert result.resources is None
+    assert result.divergence is None
+
+
+def test_profile_failures_never_change_behavioral_verdict():
+    def add(a, b):
+        return a + b
+
+    old_src = "def add(a: int, b: int) -> int:\n    return a + b\n"
+    pair = make_pair(old_src, old_src, "add")
+    plan = build_plan(pair, {"a": "st.integers(0, 5)", "b": "st.integers(0, 5)"})
+
+    def raising(module, qualname, args, kwargs):
+        raise RuntimeError("profile failed")
+
+    profile_fns = [raising]
+    for kind in ("io", "timeout", "crash", "raise"):
+        profile_fns.append(
+            lambda module, qualname, args, kwargs, kind=kind: FakeProfileStats(kind=kind))
+
+    for profile_fn in profile_fns:
+        workers = tuple(ProfileFakeWorker({(MODULE, "add"): add}, profile_fn=profile_fn)
+                        for _ in range(3))
+        result = run_function(pair, plan, *workers, profile_cfg(), 1729, PURITY)
+        assert result.verdict == Verdict.NO_DIVERGENCE_FOUND, result.detail
+        assert result.reason is None
+        assert result.divergence is None
+        assert result.resources is None
+        assert result.inputs_run >= 20
+
+    calls = {"n": 0}
+
+    def flaky(module, qualname, args, kwargs):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("later failure")
+        return FakeProfileStats()
+
+    workers = tuple(ProfileFakeWorker({(MODULE, "add"): add}, profile_fn=flaky)
+                    for _ in range(3))
+    result = run_function(pair, plan, *workers, profile_cfg(), 1729, PURITY)
+    assert result.verdict == Verdict.NO_DIVERGENCE_FOUND
+    assert result.divergence is None
+
+
+def test_profile_disabled_in_differential():
+    def add(a, b):
+        return a + b
+
+    old_src = "def add(a: int, b: int) -> int:\n    return a + b\n"
+    pair = make_pair(old_src, old_src, "add")
+    plan = build_plan(pair, {"a": "st.integers(0, 5)", "b": "st.integers(0, 5)"})
+    workers = tuple(ProfileFakeWorker({(MODULE, "add"): add}) for _ in range(3))
+    result = run_function(pair, plan, *workers, profile_cfg(profile_resources=False),
+                          1729, PURITY)
+    assert result.verdict == Verdict.NO_DIVERGENCE_FOUND
+    assert result.resources is None
+    assert all(w.profile_calls == [] for w in workers)
+
+
+def test_profiling_runs_after_coverage_stops_and_attaches_regression():
+    def identity(n):
+        return n
+
+    old_src = "def f(n: int) -> int:\n    return n\n"
+    pair = make_pair(old_src, old_src, "f")
+    plan = build_plan(pair, {"n": "st.integers(0, 1000)"})
+
+    def old_profile(module, qualname, args, kwargs):
+        return FakeProfileStats(peak_mem_bytes=100_000, cpu_median_us=100.0,
+                                cpu_iqr_us=5.0)
+
+    def new_profile(module, qualname, args, kwargs):
+        return FakeProfileStats(peak_mem_bytes=1_000_000, cpu_median_us=600.0,
+                                cpu_iqr_us=25.0)
+
+    old_worker = ProfileFakeWorker({(MODULE, "f"): identity}, profile_fn=old_profile)
+    new_worker = ProfileFakeWorker({(MODULE, "f"): identity}, profile_fn=new_profile)
+    old2_worker = ProfileFakeWorker({(MODULE, "f"): identity}, profile_fn=old_profile)
+    result = run_function(pair, plan, old_worker, new_worker, old2_worker,
+                          profile_cfg(), 1729, PURITY)
+    assert result.verdict == Verdict.NO_DIVERGENCE_FOUND, result.detail
+    resources = result.resources
+    assert resources is not None
+    assert resources.mem_regression is True
+    assert resources.cpu_regression is True
+    assert resources.has_regression is True
+    assert resources.old_peak_mem_bytes == 100_000
+    assert resources.new_peak_mem_bytes == 1_000_000
+    assert resources.old_cpu_iqr_us == pytest.approx(5.0)
+    assert resources.new_cpu_iqr_us == pytest.approx(25.0)
+    assert resources.note is not None
+    assert "not a complexity proof" in resources.note
+    assert old2_worker.profile_calls == []
+    for worker in (old_worker, new_worker):
+        first_profile = next(i for i, e in enumerate(worker.events) if e[0] == "profile")
+        last_cov_stop = max(i for i, e in enumerate(worker.events) if e[0] == "cov_stop")
+        assert last_cov_stop < first_profile
