@@ -225,5 +225,6 @@ jobs:
         with:
           name: seam-receipt
           path: .seam-out/
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: error

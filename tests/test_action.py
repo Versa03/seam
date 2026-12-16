@@ -563,6 +563,7 @@ def test_check_cache_check_exit_codes_and_artifact():
     upload = next(step for step in steps if step.get("uses") == "actions/upload-artifact@v4")
     assert upload["with"]["name"] == "seam-receipt"
     assert upload["with"]["path"] == ".seam-out/"
+    assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["retention-days"] == 7
     assert upload["with"]["if-no-files-found"] == "error"
 
