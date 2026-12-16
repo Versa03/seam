@@ -28,6 +28,9 @@ from seam_diff.model import (
     PurityReport,
     Reason,
     Receipt,
+    ResourceProfile,
+    ScalingPoint,
+    ScalingProbe,
     Span,
     Strategy,
     UnreachedBranch,
@@ -198,6 +201,7 @@ def make_no_div_result(
     coverage: Coverage | None = None,
     strategy: Strategy | None = None,
     purity: PurityReport | None = None,
+    resources: ResourceProfile | None = None,
     elapsed_s: float = 2.3456,
 ) -> FunctionResult:
     if coverage is None:
@@ -220,6 +224,7 @@ def make_no_div_result(
         coverage=coverage,
         strategy=strategy,
         purity=purity if purity is not None else PurityReport(),
+        resources=resources,
         elapsed_s=elapsed_s,
     )
 
@@ -378,6 +383,7 @@ def test_to_json_is_sorted_and_matches_contract_shape() -> None:
         "repro",
         "elapsed_s",
         "queued_via",
+        "resources",
         "purity_flags",
     }
     assert slug["status"] == "modified"
@@ -402,6 +408,7 @@ def test_to_json_is_sorted_and_matches_contract_shape() -> None:
     assert slug["repro"] == "seam repro --receipt receipt.json --fn textkit/slug.py::slugify"
     assert slug["elapsed_s"] == 6.235
     assert slug["queued_via"] is None
+    assert slug["resources"] is None
     assert slug["purity_flags"] == [
         {"code": "io_static", "side": "old", "line": 4, "detail": "calls open()"}
     ]
@@ -2149,3 +2156,366 @@ def test_pytest_snippet_staticmethod_variants_and_execution(
         old=obs_return("'AB'"),
         new=obs_return("'ab'"),
     )
+
+
+
+# ------------------------------------------------------- resource profiles (seam/v1)
+
+
+def _make_profile(
+    *,
+    param: str = "items",
+    scaling: bool = True,
+    mem_regression: bool = False,
+    cpu_regression: bool = False,
+    scaling_regression: bool = False,
+    note: str | None = "warm caches",
+    mem_ratio: float | None = 2.5,
+    cpu_ratio: float | None = 3.25,
+    iqr: bool = True,
+) -> ResourceProfile:
+    probe = None
+    if scaling:
+        probe = ScalingProbe(
+            param=param,
+            sizes=(64, 256, 1024),
+            points=(
+                ScalingPoint(
+                    size=64,
+                    old_peak_mem_bytes=4096,
+                    new_peak_mem_bytes=8192,
+                    old_cpu_us=100.04,
+                    new_cpu_us=200.06,
+                ),
+                ScalingPoint(
+                    size=256,
+                    old_peak_mem_bytes=16384,
+                    new_peak_mem_bytes=32768,
+                    old_cpu_us=400.02,
+                    new_cpu_us=801.54,
+                ),
+                ScalingPoint(
+                    size=1024,
+                    old_peak_mem_bytes=65536,
+                    new_peak_mem_bytes=131072,
+                    old_cpu_us=1600.01,
+                    new_cpu_us=3205.5,
+                ),
+            ),
+            old_cpu_growth=1.5,
+            new_cpu_growth=4.0,
+            old_mem_growth=1.2,
+            new_mem_growth=2.0,
+            scaling_regression=scaling_regression,
+        )
+    return ResourceProfile(
+        samples_profiled=5,
+        old_peak_mem_bytes=1_048_576,
+        new_peak_mem_bytes=2_097_152,
+        mem_ratio=mem_ratio,
+        mem_regression=mem_regression,
+        old_cpu_median_us=1234.56,
+        new_cpu_median_us=5678.94,
+        cpu_ratio=cpu_ratio,
+        cpu_regression=cpu_regression,
+        old_cpu_iqr_us=100.24 if iqr else None,
+        new_cpu_iqr_us=200.76 if iqr else None,
+        scaling=probe,
+        note=note,
+    )
+
+
+def _profile_receipt_data() -> dict[str, Any]:
+    result = make_no_div_result("textkit/perf.py::work", resources=_make_profile())
+    return to_dict(make_receipt([result]))
+
+
+def test_resources_serializes_and_roundtrips() -> None:
+    profile = _make_profile()
+    result = make_no_div_result("textkit/perf.py::work", resources=profile)
+    receipt = make_receipt([result])
+    data = to_dict(receipt)
+    res = data["results"][0]["resources"]
+    assert res == {
+        "samples_profiled": 5,
+        "old_peak_mem_bytes": 1048576,
+        "new_peak_mem_bytes": 2097152,
+        "mem_ratio": 2.5,
+        "mem_regression": False,
+        "old_cpu_median_us": 1234.6,
+        "new_cpu_median_us": 5678.9,
+        "cpu_ratio": 3.25,
+        "cpu_regression": False,
+        "old_cpu_iqr_us": 100.2,
+        "new_cpu_iqr_us": 200.8,
+        "scaling": {
+            "param": "items",
+            "sizes": [64, 256, 1024],
+            "points": [
+                {
+                    "size": 64,
+                    "old_peak_mem_bytes": 4096,
+                    "new_peak_mem_bytes": 8192,
+                    "old_cpu_us": 100.0,
+                    "new_cpu_us": 200.1,
+                },
+                {
+                    "size": 256,
+                    "old_peak_mem_bytes": 16384,
+                    "new_peak_mem_bytes": 32768,
+                    "old_cpu_us": 400.0,
+                    "new_cpu_us": 801.5,
+                },
+                {
+                    "size": 1024,
+                    "old_peak_mem_bytes": 65536,
+                    "new_peak_mem_bytes": 131072,
+                    "old_cpu_us": 1600.0,
+                    "new_cpu_us": 3205.5,
+                },
+            ],
+            "old_cpu_growth": 1.5,
+            "new_cpu_growth": 4.0,
+            "old_mem_growth": 1.2,
+            "new_mem_growth": 2.0,
+            "scaling_regression": False,
+        },
+        "note": "warm caches",
+    }
+    assert validate_receipt_dict(data) == data
+    assert validate_receipt_json(to_json(receipt)) == data
+    rebuilt = receipt_from_dict(data)
+    rt = rebuilt.results[0].resources
+    assert rt is not None
+    assert rt.scaling is not None
+    assert rt.scaling.param == "items"
+    assert rt.scaling.sizes == (64, 256, 1024)
+    assert len(rt.scaling.points) == 3
+    assert rt.scaling.points[0].old_cpu_us == 100.0
+    assert rt.scaling.points[0].new_cpu_us == 200.1
+    assert to_markdown(rebuilt) == to_markdown(receipt)
+
+
+def test_resources_key_optional_for_pre_35_receipts() -> None:
+    receipt = full_receipt()
+    data = to_dict(receipt)
+    for item in data["results"]:
+        assert "resources" in item
+        item.pop("resources")
+    assert validate_receipt_dict(data) == data
+    rebuilt = receipt_from_dict(data)
+    assert all(r.resources is None for r in rebuilt.results)
+    assert to_markdown(rebuilt) == to_markdown(receipt)
+
+    explicit_null = to_dict(receipt)
+    assert all(item["resources"] is None for item in explicit_null["results"])
+    assert validate_receipt_dict(explicit_null) == explicit_null
+
+
+def test_validate_receipt_dict_rejects_bad_resources() -> None:
+    data = _profile_receipt_data()
+
+    def expect_invalid(mutate: Any) -> None:
+        bad = copy.deepcopy(data)
+        mutate(bad["results"][0])
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+
+    for value in ([], "x", 1, True):
+        expect_invalid(lambda r, v=value: r.update({"resources": v}))
+
+    def res_mut(mutate: Any) -> None:
+        expect_invalid(lambda r: mutate(r["resources"]))
+
+    res_mut(lambda x: x.update({"extra": 1}))
+    res_mut(lambda x: x.pop("note"))
+    for key, value in (
+        ("samples_profiled", True),
+        ("samples_profiled", -1),
+        ("samples_profiled", 1.5),
+        ("samples_profiled", "5"),
+        ("samples_profiled", 10**12),
+        ("old_peak_mem_bytes", -1),
+        ("old_peak_mem_bytes", True),
+        ("old_peak_mem_bytes", 10**12 + 1),
+        ("new_peak_mem_bytes", -5),
+        ("new_peak_mem_bytes", 1.5),
+        ("mem_ratio", -0.1),
+        ("mem_ratio", float("nan")),
+        ("mem_ratio", float("inf")),
+        ("mem_ratio", "2"),
+        ("mem_ratio", True),
+        ("mem_regression", 1),
+        ("mem_regression", "yes"),
+        ("mem_regression", None),
+        ("cpu_regression", 0),
+        ("cpu_regression", "false"),
+        ("old_cpu_median_us", -1),
+        ("old_cpu_median_us", float("nan")),
+        ("new_cpu_median_us", True),
+        ("new_cpu_median_us", "5"),
+        ("cpu_ratio", -1),
+        ("cpu_ratio", float("inf")),
+        ("old_cpu_iqr_us", -0.5),
+        ("new_cpu_iqr_us", float("nan")),
+        ("note", 5),
+        ("note", "x" * 4097),
+        ("scaling", []),
+        ("scaling", "x"),
+    ):
+        res_mut(lambda x, k=key, v=value: x.update({k: v}))
+
+    def scaling_mut(mutate: Any) -> None:
+        res_mut(lambda x: mutate(x["scaling"]))
+
+    scaling_mut(lambda s: s.update({"extra": 1}))
+    scaling_mut(lambda s: s.pop("param"))
+    for key, value in (
+        ("param", ""),
+        ("param", "x" * 513),
+        ("param", 3),
+        ("sizes", "x"),
+        ("sizes", [0]),
+        ("sizes", [-1]),
+        ("sizes", [True]),
+        ("sizes", [1.5]),
+        ("sizes", [10**9 + 1]),
+        ("sizes", [i + 1 for i in range(17)]),
+        ("sizes", [64]),
+        ("points", {}),
+        ("points", "x"),
+        ("points", [{"size": 1}]),
+    ):
+        scaling_mut(lambda s, k=key, v=value: s.update({k: v}))
+    scaling_mut(lambda s: s["points"].append(copy.deepcopy(s["points"][0])))
+    for key in ("old_cpu_growth", "new_cpu_growth", "old_mem_growth", "new_mem_growth"):
+        for value in (-1, float("nan"), float("inf"), "x", True):
+            scaling_mut(lambda s, k=key, v=value: s.update({k: v}))
+        scaling_mut(lambda s, k=key: s.pop(k))
+    scaling_mut(lambda s: s.update({"scaling_regression": 1}))
+    scaling_mut(lambda s: s.update({"scaling_regression": None}))
+
+    def point_mut(mutate: Any) -> None:
+        scaling_mut(lambda s: mutate(s["points"][0]))
+
+    point_mut(lambda p: p.update({"extra": 1}))
+    point_mut(lambda p: p.pop("size"))
+    for key, value in (
+        ("size", 0),
+        ("size", True),
+        ("size", 10**9 + 1),
+        ("old_peak_mem_bytes", -1),
+        ("new_peak_mem_bytes", 10**12 + 1),
+        ("old_cpu_us", -1),
+        ("new_cpu_us", float("nan")),
+        ("new_cpu_us", True),
+        ("old_cpu_us", "1"),
+    ):
+        point_mut(lambda p, k=key, v=value: p.update({k: v}))
+
+    ok = copy.deepcopy(data)
+    res = ok["results"][0]["resources"]
+    res["scaling"] = None
+    res["note"] = None
+    res["mem_ratio"] = None
+    res["cpu_ratio"] = None
+    res["old_cpu_iqr_us"] = None
+    res["new_cpu_iqr_us"] = None
+    assert validate_receipt_dict(ok) == ok
+
+
+def test_validate_receipt_dict_rejects_resources_on_other_verdicts() -> None:
+    profile_json = _profile_receipt_data()["results"][0]["resources"]
+    base = to_dict(full_receipt())
+    for verdict in ("DIVERGENCE", "UNVERIFIABLE"):
+        bad = copy.deepcopy(base)
+        index = _result_index(bad, verdict=verdict)
+        bad["results"][index]["resources"] = copy.deepcopy(profile_json)
+        _expect_invalid(bad)
+    bad = copy.deepcopy(base)
+    index = _result_index(bad, status="skipped")
+    bad["results"][index]["resources"] = copy.deepcopy(profile_json)
+    _expect_invalid(bad)
+
+    ok = copy.deepcopy(base)
+    index = _result_index(ok, verdict="DIVERGENCE")
+    ok["results"][index]["resources"] = None
+    assert validate_receipt_dict(ok) == ok
+
+
+def test_markdown_resources_clean_profile() -> None:
+    result = make_no_div_result("textkit/perf.py::work", resources=_make_profile())
+    md = to_markdown(make_receipt([result]))
+    row = next(line for line in md.splitlines() if line.startswith("| `textkit/perf.py::work`"))
+    assert "🟢 NO DIVERGENCE FOUND |" in row
+    assert "(⚠️ resource)" not in row
+    assert "<details><summary>🟢 <code>work</code>: 500 inputs, 94% branches</summary>" in md
+    assert "Peak memory: 1 MB → 2 MB (2.5x)" in md
+    assert "Median CPU: 1.2 ms → 5.7 ms (3.25x)" in md
+    assert (
+        "Empirical scaling (items, 64, 256, 1024): "
+        "CPU growth 1.5x → 4x; memory growth 1.2x → 2x"
+    ) in md
+    assert "Note: warm caches" in md
+    assert "⚠️" not in md
+    assert md.count("<details open>") == 0
+
+
+def test_markdown_resources_regression_advisory() -> None:
+    profile = _make_profile(
+        mem_regression=True, cpu_regression=True, scaling_regression=True
+    )
+    result = make_no_div_result("textkit/perf.py::work", resources=profile)
+    receipt = make_receipt([result])
+    md = to_markdown(receipt)
+    row = next(line for line in md.splitlines() if line.startswith("| `textkit/perf.py::work`"))
+    assert "🟢 NO DIVERGENCE FOUND (⚠️ resource) |" in row
+    assert (
+        "<details open><summary>🟢 <code>work</code>: "
+        "500 inputs, 94% branches (⚠️ resource)</summary>"
+    ) in md
+    assert "⚠️ **Resource regression advisory:**" in md
+    assert "peak memory, CPU time and empirical scaling" in md
+    assert "Peak memory: 1 MB → 2 MB (2.5x)" in md
+    assert to_markdown(receipt_from_dict(to_dict(receipt))) == md
+
+    only_mem = make_no_div_result(
+        "textkit/perf.py::m",
+        resources=_make_profile(mem_regression=True, scaling=False),
+    )
+    md2 = to_markdown(make_receipt([only_mem]))
+    assert "⚠️ **Resource regression advisory:** peak memory regressed" in md2
+    assert "Empirical scaling" not in md2
+
+    scaling_only = make_no_div_result(
+        "textkit/perf.py::s",
+        resources=_make_profile(scaling_regression=True),
+    )
+    md3 = to_markdown(make_receipt([scaling_only]))
+    assert "⚠️ **Resource regression advisory:** empirical scaling regressed" in md3
+
+
+def test_markdown_resources_minimal_profile() -> None:
+    profile = _make_profile(scaling=False, note=None, mem_ratio=None, cpu_ratio=None, iqr=False)
+    result = make_no_div_result("textkit/perf.py::work", resources=profile)
+    md = to_markdown(make_receipt([result]))
+    assert "Peak memory: 1 MB → 2 MB (—)" in md
+    assert "Median CPU: 1.2 ms → 5.7 ms (—)" in md
+    assert "Empirical scaling" not in md
+    assert "Note:" not in md
+    assert "⚠️" not in md
+
+
+def test_markdown_resources_escape_param_and_note() -> None:
+    profile = _make_profile(
+        param="items</summary><script>alert(1)</script>",
+        note="see [x](https://evil.example) ![p](https://evil.example/i.png)",
+    )
+    result = make_no_div_result("textkit/perf.py::work", resources=profile)
+    md = to_markdown(make_receipt([result]))
+    start = md.index("<summary>🟢 <code>work</code>")
+    block = md[start : md.index("</details>", start)]
+    assert "<script>" not in block
+    assert "items&lt;/summary&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in block
+    assert "Note: see &#91;x&#93;(https&#58;//evil.example)" in block
+    assert "https://evil.example" not in block

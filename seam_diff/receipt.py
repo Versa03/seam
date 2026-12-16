@@ -24,6 +24,9 @@ from seam_diff.model import (
     PurityReport,
     Reason,
     Receipt,
+    ResourceProfile,
+    ScalingPoint,
+    ScalingProbe,
     Strategy,
     UnreachedBranch,
     Verdict,
@@ -103,6 +106,46 @@ def _divergence_dict(div: Divergence) -> dict[str, Any]:
     }
 
 
+def _scaling_dict(scaling: ScalingProbe) -> dict[str, Any]:
+    return {
+        "param": scaling.param,
+        "sizes": [int(size) for size in scaling.sizes],
+        "points": [
+            {
+                "size": int(point.size),
+                "old_peak_mem_bytes": int(point.old_peak_mem_bytes),
+                "new_peak_mem_bytes": int(point.new_peak_mem_bytes),
+                "old_cpu_us": round(float(point.old_cpu_us), 1),
+                "new_cpu_us": round(float(point.new_cpu_us), 1),
+            }
+            for point in scaling.points
+        ],
+        "old_cpu_growth": _round_or_none(scaling.old_cpu_growth, 2),
+        "new_cpu_growth": _round_or_none(scaling.new_cpu_growth, 2),
+        "old_mem_growth": _round_or_none(scaling.old_mem_growth, 2),
+        "new_mem_growth": _round_or_none(scaling.new_mem_growth, 2),
+        "scaling_regression": scaling.scaling_regression,
+    }
+
+
+def _resources_dict(res: ResourceProfile) -> dict[str, Any]:
+    return {
+        "samples_profiled": res.samples_profiled,
+        "old_peak_mem_bytes": res.old_peak_mem_bytes,
+        "new_peak_mem_bytes": res.new_peak_mem_bytes,
+        "mem_ratio": _round_or_none(res.mem_ratio, 2),
+        "mem_regression": res.mem_regression,
+        "old_cpu_median_us": round(float(res.old_cpu_median_us), 1),
+        "new_cpu_median_us": round(float(res.new_cpu_median_us), 1),
+        "cpu_ratio": _round_or_none(res.cpu_ratio, 2),
+        "cpu_regression": res.cpu_regression,
+        "old_cpu_iqr_us": _round_or_none(res.old_cpu_iqr_us, 1),
+        "new_cpu_iqr_us": _round_or_none(res.new_cpu_iqr_us, 1),
+        "scaling": _scaling_dict(res.scaling) if res.scaling is not None else None,
+        "note": res.note,
+    }
+
+
 def _result_dict(result: FunctionResult) -> dict[str, Any]:
     purity = result.purity
     return {
@@ -123,6 +166,7 @@ def _result_dict(result: FunctionResult) -> dict[str, Any]:
         "repro": result.repro,
         "elapsed_s": round(float(result.elapsed_s), 3),
         "queued_via": result.pair.queued_via,
+        "resources": _resources_dict(result.resources) if result.resources is not None else None,
         "purity_flags": [
             {"code": flag.code.value, "side": flag.side, "line": flag.line, "detail": flag.detail}
             for flag in (purity.static_flags if purity is not None else ())
@@ -216,12 +260,45 @@ _RESULT_KEYS = frozenset(
         "purity_flags",
     }
 )
+_RESULT_OPTIONAL_KEYS = frozenset({"resources"})
 _COVERAGE_KEYS = frozenset({"old_branch_pct", "new_branch_pct", "old_unreached", "tests_branch_pct"})
 _UNREACHED_KEYS = frozenset({"line", "cond"})
 _STRATEGY_KEYS = frozenset({"source", "expr", "model", "rounds", "rejection_rate", "cache_key"})
 _DIVERGENCE_KEYS = frozenset({"args_repr", "kwargs_repr", "args_encoded", "field", "old", "new", "shrunk"})
 _OBS_KEYS = frozenset({"kind", "value_repr", "exc_type", "exc_msg", "mutated_repr", "io_event"})
 _PURITY_FLAG_KEYS = frozenset({"code", "side", "line", "detail"})
+_RESOURCE_KEYS = frozenset(
+    {
+        "samples_profiled",
+        "old_peak_mem_bytes",
+        "new_peak_mem_bytes",
+        "mem_ratio",
+        "mem_regression",
+        "old_cpu_median_us",
+        "new_cpu_median_us",
+        "cpu_ratio",
+        "cpu_regression",
+        "old_cpu_iqr_us",
+        "new_cpu_iqr_us",
+        "scaling",
+        "note",
+    }
+)
+_SCALING_KEYS = frozenset(
+    {
+        "param",
+        "sizes",
+        "points",
+        "old_cpu_growth",
+        "new_cpu_growth",
+        "old_mem_growth",
+        "new_mem_growth",
+        "scaling_regression",
+    }
+)
+_SCALING_POINT_KEYS = frozenset({"size", "old_peak_mem_bytes", "new_peak_mem_bytes", "old_cpu_us", "new_cpu_us"})
+MAX_MEMORY_BYTES = 10**12
+MAX_SCALING_ITEMS = 16
 
 _STATUSES = frozenset({"modified", "moved", "new", "deleted", "skipped"})
 _NO_VERDICT_STATUSES = frozenset({"skipped", "new", "deleted"})
@@ -263,10 +340,12 @@ def _describe_key(key: Any) -> str:
     return f"<{type(key).__name__}>"
 
 
-def _check_exact_keys(obj: dict[Any, Any], expected: frozenset[str], where: str) -> None:
+def _check_exact_keys(
+    obj: dict[Any, Any], expected: frozenset[str], where: str, *, optional: frozenset[str] = frozenset()
+) -> None:
     keys = set(obj.keys())
     missing = sorted(expected - keys)
-    extra = sorted(_describe_key(key) for key in keys - expected)
+    extra = sorted(_describe_key(key) for key in keys - expected - optional)
     if missing:
         _fail(f"{where} is missing key(s): {', '.join(missing)}")
     if extra:
@@ -498,6 +577,75 @@ def _validate_divergence(value: Any, where: str) -> None:
     _require_bool(div, "shrunk", where)
 
 
+def _optional_number(
+    obj: dict[str, Any],
+    key: str,
+    where: str,
+    *,
+    min_value: float | None = None,
+) -> None:
+    value = obj.get(key)
+    if value is None:
+        return
+    if not _is_finite_number(value):
+        _fail(f"{where}.{key} must be null or a finite number")
+    if min_value is not None and value < min_value:
+        _fail(f"{where}.{key} must be >= {min_value}")
+
+
+def _validate_scaling(value: Any, where: str) -> None:
+    scaling = _require_dict(value, where)
+    _check_exact_keys(scaling, _SCALING_KEYS, where)
+    _require_str(scaling, "param", where, non_empty=True, max_len=MAX_SHORT_CHARS)
+    sizes = scaling.get("sizes")
+    if not isinstance(sizes, list):
+        _fail(f"{where}.sizes must be a list")
+    if len(sizes) > MAX_SCALING_ITEMS:
+        _fail(f"{where}.sizes has too many entries")
+    for index, size in enumerate(sizes):
+        if not _is_int(size) or size <= 0 or size > MAX_COUNT:
+            _fail(f"{where}.sizes[{index}] must be a positive integer")
+    points = scaling.get("points")
+    if not isinstance(points, list):
+        _fail(f"{where}.points must be a list")
+    if len(points) > MAX_SCALING_ITEMS:
+        _fail(f"{where}.points has too many entries")
+    if len(points) > len(sizes):
+        _fail(f"{where}.points must not exceed sizes")
+    for index, item in enumerate(points):
+        point_where = f"{where}.points[{index}]"
+        point = _require_dict(item, point_where)
+        _check_exact_keys(point, _SCALING_POINT_KEYS, point_where)
+        _require_int(point, "size", point_where, min_value=1, max_value=MAX_COUNT)
+        for key in ("old_peak_mem_bytes", "new_peak_mem_bytes"):
+            _require_int(point, key, point_where, min_value=0, max_value=MAX_MEMORY_BYTES)
+        for key in ("old_cpu_us", "new_cpu_us"):
+            _require_number(point, key, point_where, min_value=0)
+    for key in ("old_cpu_growth", "new_cpu_growth", "old_mem_growth", "new_mem_growth"):
+        _optional_number(scaling, key, where, min_value=0)
+    _require_bool(scaling, "scaling_regression", where)
+
+
+def _validate_resources(value: Any, where: str) -> None:
+    res = _require_dict(value, where)
+    _check_exact_keys(res, _RESOURCE_KEYS, where)
+    _require_int(res, "samples_profiled", where, min_value=0, max_value=MAX_COUNT)
+    for key in ("old_peak_mem_bytes", "new_peak_mem_bytes"):
+        _require_int(res, key, where, min_value=0, max_value=MAX_MEMORY_BYTES)
+    _optional_number(res, "mem_ratio", where, min_value=0)
+    _optional_number(res, "cpu_ratio", where, min_value=0)
+    _require_bool(res, "mem_regression", where)
+    _require_bool(res, "cpu_regression", where)
+    _require_number(res, "old_cpu_median_us", where, min_value=0)
+    _require_number(res, "new_cpu_median_us", where, min_value=0)
+    _optional_number(res, "old_cpu_iqr_us", where, min_value=0)
+    _optional_number(res, "new_cpu_iqr_us", where, min_value=0)
+    scaling = res.get("scaling")
+    if scaling is not None:
+        _validate_scaling(scaling, f"{where}.scaling")
+    _optional_str(res, "note", where, max_len=MAX_TEXT_CHARS)
+
+
 def _validate_purity_flags(value: Any, where: str) -> None:
     if not isinstance(value, list):
         _fail(f"{where} must be a list")
@@ -520,7 +668,7 @@ def _validate_purity_flags(value: Any, where: str) -> None:
 def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
     where = f"results[{index}]"
     result = _require_dict(value, where)
-    _check_exact_keys(result, _RESULT_KEYS, where)
+    _check_exact_keys(result, _RESULT_KEYS, where, optional=_RESULT_OPTIONAL_KEYS)
     _require_str(result, "id", where, non_empty=True, max_len=MAX_SHORT_CHARS)
     _require_str(result, "path", where, non_empty=True, max_len=MAX_SHORT_CHARS)
     _optional_str(result, "old_path", where, non_empty=True, max_len=MAX_SHORT_CHARS)
@@ -550,6 +698,9 @@ def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
     _require_number(result, "elapsed_s", where, min_value=0)
     _optional_str(result, "queued_via", where, non_empty=True, max_len=MAX_TEXT_CHARS)
     _validate_purity_flags(result.get("purity_flags"), f"{where}.purity_flags")
+    resources = result.get("resources")
+    if resources is not None:
+        _validate_resources(resources, f"{where}.resources")
 
     if status in _NO_VERDICT_STATUSES and verdict is not None:
         _fail(f"{where}.verdict must be null when status is {status!r}")
@@ -562,6 +713,8 @@ def _validate_result(value: Any, index: int) -> tuple[str, str | None]:
         _fail(f"{where}.reason must be null unless verdict is UNVERIFIABLE")
     if divergence is not None and verdict != Verdict.DIVERGENCE.value:
         _fail(f"{where}.divergence is only allowed when verdict is DIVERGENCE")
+    if resources is not None and verdict != Verdict.NO_DIVERGENCE_FOUND.value:
+        _fail(f"{where}.resources is only allowed when verdict is NO_DIVERGENCE_FOUND")
     return status, verdict
 
 
@@ -652,6 +805,46 @@ def _observation_from_dict(obs: dict[str, Any]) -> Observation:
     )
 
 
+def _resources_from_dict(raw: dict[str, Any]) -> ResourceProfile:
+    scaling = None
+    if raw["scaling"] is not None:
+        sc = raw["scaling"]
+        scaling = ScalingProbe(
+            param=sc["param"],
+            sizes=tuple(sc["sizes"]),
+            points=tuple(
+                ScalingPoint(
+                    size=point["size"],
+                    old_peak_mem_bytes=point["old_peak_mem_bytes"],
+                    new_peak_mem_bytes=point["new_peak_mem_bytes"],
+                    old_cpu_us=float(point["old_cpu_us"]),
+                    new_cpu_us=float(point["new_cpu_us"]),
+                )
+                for point in sc["points"]
+            ),
+            old_cpu_growth=sc["old_cpu_growth"],
+            new_cpu_growth=sc["new_cpu_growth"],
+            old_mem_growth=sc["old_mem_growth"],
+            new_mem_growth=sc["new_mem_growth"],
+            scaling_regression=sc["scaling_regression"],
+        )
+    return ResourceProfile(
+        samples_profiled=raw["samples_profiled"],
+        old_peak_mem_bytes=raw["old_peak_mem_bytes"],
+        new_peak_mem_bytes=raw["new_peak_mem_bytes"],
+        mem_ratio=raw["mem_ratio"],
+        mem_regression=raw["mem_regression"],
+        old_cpu_median_us=float(raw["old_cpu_median_us"]),
+        new_cpu_median_us=float(raw["new_cpu_median_us"]),
+        cpu_ratio=raw["cpu_ratio"],
+        cpu_regression=raw["cpu_regression"],
+        old_cpu_iqr_us=raw["old_cpu_iqr_us"],
+        new_cpu_iqr_us=raw["new_cpu_iqr_us"],
+        scaling=scaling,
+        note=raw["note"],
+    )
+
+
 def _result_from_dict(item: dict[str, Any]) -> FunctionResult:
     reason = Reason(item["reason"]) if item["reason"] is not None else None
     verdict = Verdict(item["verdict"]) if item["verdict"] is not None else None
@@ -716,6 +909,8 @@ def _result_from_dict(item: dict[str, Any]) -> FunctionResult:
         for flag in item["purity_flags"]
     )
     purity = PurityReport(static_flags=flags, pure=not flags)
+    raw_resources = item.get("resources")
+    resources = _resources_from_dict(raw_resources) if raw_resources is not None else None
     return FunctionResult(
         pair=pair,
         verdict=verdict,
@@ -728,6 +923,7 @@ def _result_from_dict(item: dict[str, Any]) -> FunctionResult:
         strategy=strategy,
         divergence=divergence,
         purity=purity,
+        resources=resources,
         repro=item["repro"],
         elapsed_s=item["elapsed_s"],
     )
@@ -1151,11 +1347,44 @@ def _fmt_pct(value: float | None) -> str:
     return f"{rounded:.1f}%"
 
 
+def _fmt_scaled(value: float, unit: str) -> str:
+    text = f"{value:.1f}".rstrip("0").rstrip(".")
+    return f"{text} {unit}"
+
+
+def _fmt_bytes(value: int) -> str:
+    size = int(value)
+    for unit, scale in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
+        if size >= scale:
+            return _fmt_scaled(size / scale, unit)
+    return f"{size} B"
+
+
+def _fmt_us(value: float) -> str:
+    us = round(float(value), 1)
+    if us >= 1_000_000:
+        return _fmt_scaled(us / 1_000_000, "s")
+    if us >= 1_000:
+        return _fmt_scaled(us / 1_000, "ms")
+    return _fmt_scaled(us, "us")
+
+
+def _fmt_ratio(value: float | None) -> str:
+    if value is None:
+        return "—"
+    text = f"{round(float(value), 2):.2f}".rstrip("0").rstrip(".")
+    return f"{text}x"
+
+
 def _verdict_label(result: FunctionResult) -> str:
     if result.verdict == Verdict.DIVERGENCE:
         return "🔴 DIVERGENCE"
     if result.verdict == Verdict.NO_DIVERGENCE_FOUND:
-        return "🟢 NO DIVERGENCE FOUND"
+        label = "🟢 NO DIVERGENCE FOUND"
+        res = result.resources
+        if res is not None and res.has_regression:
+            label += " (⚠️ resource)"
+        return label
     if result.verdict == Verdict.UNVERIFIABLE:
         reason_text = _reason_text(result)
         return f"⚪ UNVERIFIABLE: {reason_text}" if reason_text else "⚪ UNVERIFIABLE"
@@ -1236,6 +1465,44 @@ def _render_strategy(strategy: Strategy | None) -> str | None:
     return f"Strategy: {_inline(_cut(strategy.expr))}{suffix}"
 
 
+def _resource_advisory(res: ResourceProfile) -> str:
+    tripped: list[str] = []
+    if res.mem_regression:
+        tripped.append("peak memory")
+    if res.cpu_regression:
+        tripped.append("CPU time")
+    if res.scaling is not None and res.scaling.scaling_regression:
+        tripped.append("empirical scaling")
+    if len(tripped) == 1:
+        joined = tripped[0]
+    else:
+        joined = ", ".join(tripped[:-1]) + " and " + tripped[-1]
+    return (
+        f"⚠️ **Resource regression advisory:** {_plain(joined)} regressed relative to base; "
+        "the behavioral verdict is unchanged."
+    )
+
+
+def _resource_lines(res: ResourceProfile) -> list[str]:
+    lines = [
+        f"Peak memory: {_fmt_bytes(res.old_peak_mem_bytes)} → {_fmt_bytes(res.new_peak_mem_bytes)}"
+        f" ({_fmt_ratio(res.mem_ratio)})",
+        f"Median CPU: {_fmt_us(res.old_cpu_median_us)} → {_fmt_us(res.new_cpu_median_us)}"
+        f" ({_fmt_ratio(res.cpu_ratio)})",
+    ]
+    scaling = res.scaling
+    if scaling is not None and scaling.points:
+        sizes = ", ".join(str(size) for size in scaling.sizes)
+        lines.append(
+            f"Empirical scaling ({_plain(_cut(scaling.param))}, {sizes}): "
+            f"CPU growth {_fmt_ratio(scaling.old_cpu_growth)} → {_fmt_ratio(scaling.new_cpu_growth)}; "
+            f"memory growth {_fmt_ratio(scaling.old_mem_growth)} → {_fmt_ratio(scaling.new_mem_growth)}"
+        )
+    if res.note:
+        lines.append(f"Note: {_plain(_cut(res.note))}")
+    return lines
+
+
 def _details_block(result: FunctionResult) -> str:
     qual = _plain(result.pair.qualname)
     div = result.divergence
@@ -1269,6 +1536,8 @@ def _details_block(result: FunctionResult) -> str:
         return "\n".join(lines)
 
     if result.verdict == Verdict.NO_DIVERGENCE_FOUND:
+        res = result.resources
+        resource_flag = res is not None and res.has_regression
         shown_pct = None
         if result.coverage is not None:
             shown_pct = result.coverage.old_branch_pct
@@ -1277,10 +1546,17 @@ def _details_block(result: FunctionResult) -> str:
         summary = f"{result.inputs_run} inputs"
         if shown_pct is not None:
             summary += f", {_fmt_pct(shown_pct)} branches"
-        lines = [f"<details><summary>🟢 <code>{qual}</code>: {summary}</summary>", ""]
+        if resource_flag:
+            summary += " (⚠️ resource)"
+        tag = "<details open>" if resource_flag else "<details>"
+        lines = [f"{tag}<summary>🟢 <code>{qual}</code>: {summary}</summary>", ""]
         lines.append(
             f"Inputs: {result.inputs_run} run, {result.inputs_rejected} rejected, {result.inconclusive} inconclusive"
         )
+        if res is not None:
+            if resource_flag:
+                lines.append(_resource_advisory(res))
+            lines.extend(_resource_lines(res))
     elif result.verdict == Verdict.UNVERIFIABLE:
         reason_text = _reason_text(result)
         summary = f"⚪ <code>{qual}</code>: {_plain(reason_text)}" if reason_text else f"⚪ <code>{qual}</code>"
