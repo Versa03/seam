@@ -766,6 +766,34 @@ def test_publish_reads_fail_on_divergence_from_default_branch_config(tmp_path):
         assert _outputs(out)["fail_on_divergence"] == expected, text
 
 
+def test_publish_reads_fail_on_resource_regression_from_default_branch_config(tmp_path):
+    script = _publish_config_script()
+    cases = [
+        ("fail_on_resource_regression = true\n", "true", "false"),
+        ("fail_on_resource_regression = false\n", "false", "false"),
+        ('fail_on_resource_regression = "true"\n', "false", "false"),
+        ("fail_on_resource_regression = 1\n", "false", "false"),
+        ("fail_on_divergence = true\n", "false", "true"),
+        ("fail_on_divergence = true\nfail_on_resource_regression = true\n", "true", "true"),
+        ("max_examples = 50\n", "false", "false"),
+        ("not = [valid\n", "false", "false"),
+        (None, "false", "false"),
+    ]
+    for text, expected_resource, expected_divergence in cases:
+        config = tmp_path / "seam.toml"
+        if text is None:
+            config.unlink(missing_ok=True)
+        else:
+            config.write_text(text, encoding="utf-8")
+        out = tmp_path / "out.txt"
+        out.write_text("", encoding="utf-8")
+        proc = _run_script(script, {"GITHUB_OUTPUT": str(out)}, tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        outputs = _outputs(out)
+        assert outputs["fail_on_resource_regression"] == expected_resource, text
+        assert outputs["fail_on_divergence"] == expected_divergence, text
+
+
 def test_publish_installs_only_seam_and_runs_publish_command():
     doc = _parse_yaml(PUBLISH)
     steps = _steps(doc)
@@ -783,6 +811,9 @@ def test_publish_installs_only_seam_and_runs_publish_command():
     assert env["PR_NUMBER"] == "${{ steps.resolve.outputs.pr_number }}"
     assert env["HEAD_SHA"] == "${{ steps.resolve.outputs.head_sha }}"
     assert env["FAIL_ON_DIVERGENCE"] == "${{ steps.config.outputs.fail_on_divergence }}"
+    assert env["FAIL_ON_RESOURCE_REGRESSION"] == (
+        "${{ steps.config.outputs.fail_on_resource_regression }}"
+    )
     assert "github.event.workflow_run.id" in env["ARTIFACT_URL"]
     assert "steps.download.outputs.artifact_id" in env["ARTIFACT_URL"]
     assert env["GITHUB_TOKEN"] == "${{ github.token }}"
@@ -792,7 +823,14 @@ def test_publish_installs_only_seam_and_runs_publish_command():
     assert "--artifact-url" in script
     assert "--fail-on-divergence" in script
     assert 'if [ "$FAIL_ON_DIVERGENCE" = "true" ]' in script
+    assert "--fail-on-resource-regression" in script
+    assert 'if [ "$FAIL_ON_RESOURCE_REGRESSION" = "true" ]' in script
     assert ".seam-venv/bin/seam" in script
+
+
+def test_publish_template_is_byte_identical_to_workflow_copy():
+    workflow = ROOT / ".github" / "workflows" / "seam-publish.yml"
+    assert PUBLISH.read_bytes() == workflow.read_bytes()
 
 
 def _write_artifact(path: Path, members: list[tuple[str, bytes, int]]) -> None:

@@ -42,6 +42,34 @@ def _table(receipt) -> str:
             cov = f"{r.coverage.old_branch_pct:.0f}%→{r.coverage.new_branch_pct or 0:.0f}%"
         inputs = str(r.inputs_run) if r.verdict and r.verdict != Verdict.UNVERIFIABLE else ""
         lines.append(f"{_cut(r.pair.id, 46):<46} {_cut(label, 34):<34} {inputs:>6} {cov:>11}")
+        resources = r.resources
+        if resources is not None and resources.has_regression:
+            parts = []
+            if resources.mem_regression:
+                parts.append(
+                    f"peak memory {resources.mem_ratio:.1f}x"
+                    if resources.mem_ratio is not None
+                    else "peak memory flagged"
+                )
+            if resources.cpu_regression:
+                parts.append(
+                    f"median CPU {resources.cpu_ratio:.1f}x"
+                    if resources.cpu_ratio is not None
+                    else "median CPU flagged"
+                )
+            scaling = resources.scaling
+            if scaling is not None and scaling.scaling_regression:
+                old_growth = scaling.old_cpu_growth
+                new_growth = scaling.new_cpu_growth
+                if old_growth is not None and new_growth is not None:
+                    parts.append(
+                        f"scaling {scaling.param} CPU growth {old_growth:.1f}x→{new_growth:.1f}x"
+                    )
+                else:
+                    parts.append(f"scaling {scaling.param} growth flagged")
+            prefix = "    ⚠️ resource advisory: "
+            breadth = max(0, 100 - len(prefix))
+            lines.append(prefix + _cut("; ".join(parts) or "flagged", breadth))
         d = r.divergence
         if d is not None:
             call = ", ".join([*d.args_repr, *(f"{k}={v}" for k, v in d.kwargs_repr.items())])
@@ -93,7 +121,13 @@ def _cmd_check(args: argparse.Namespace) -> int:
         sys.stdout.write(to_json(receipt))
     else:
         print(_table(receipt))
-    return EXIT_DIVERGENCE if receipt.totals["divergence"] else EXIT_CLEAN
+    if receipt.totals["divergence"]:
+        return EXIT_DIVERGENCE
+    if cfg.fail_on_resource_regression and any(
+        r.resources is not None and r.resources.has_regression for r in receipt.results
+    ):
+        return EXIT_DIVERGENCE
+    return EXIT_CLEAN
 
 
 def _obs_ns(obs: Any) -> Any:
@@ -231,6 +265,7 @@ def _cmd_publish(args: argparse.Namespace) -> int:
             expected_head_sha=args.expected_head_sha,
             artifact_url=args.artifact_url,
             fail_on_divergence=args.fail_on_divergence,
+            fail_on_resource_regression=args.fail_on_resource_regression,
             create_check=not args.no_check_run,
             dry_run=args.dry_run,
             api_url=args.api_url,
@@ -305,6 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     publish.add_argument("--artifact-url", default=None, help="https URL of the receipt artifact")
     publish.add_argument("--fail-on-divergence", action="store_true")
+    publish.add_argument("--fail-on-resource-regression", action="store_true")
     publish.add_argument("--no-check-run", action="store_true", help="only upsert the sticky comment")
     publish.add_argument("--dry-run", action="store_true", help="render and validate without any API calls")
     publish.add_argument("--api-url", default="https://api.github.com")

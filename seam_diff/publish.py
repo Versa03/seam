@@ -114,8 +114,32 @@ def _count(totals: dict[str, Any], key: str) -> int:
     return value
 
 
+def _count_resource_regressions(receipt_data: dict[str, Any]) -> int:
+    results = receipt_data.get("results", ())
+    if not isinstance(results, (list, tuple)):
+        return 0
+    count = 0
+    for res in results:
+        if not isinstance(res, dict):
+            continue
+        resources = res.get("resources")
+        if not isinstance(resources, dict):
+            continue
+        scaling = resources.get("scaling")
+        if (
+            resources.get("mem_regression") is True
+            or resources.get("cpu_regression") is True
+            or (isinstance(scaling, dict) and scaling.get("scaling_regression") is True)
+        ):
+            count += 1
+    return count
+
+
 def check_conclusion(
-    receipt_data: dict[str, Any], *, fail_on_divergence: bool = False
+    receipt_data: dict[str, Any],
+    *,
+    fail_on_divergence: bool = False,
+    fail_on_resource_regression: bool = False,
 ) -> tuple[Literal["success", "failure", "neutral"], str]:
     if not isinstance(receipt_data, dict):
         raise PublishError("receipt data must be an object")
@@ -128,6 +152,12 @@ def check_conclusion(
     if divergence > 0:
         conclusion: Literal["success", "failure", "neutral"] = "failure" if fail_on_divergence else "neutral"
         return conclusion, f"{divergence} divergence{'s' if divergence != 1 else ''} found"
+    resource_regressions = _count_resource_regressions(receipt_data)
+    if resource_regressions > 0:
+        noun = "regression" if resource_regressions == 1 else "regressions"
+        if fail_on_resource_regression:
+            return "failure", f"No divergence found; {resource_regressions} resource {noun}"
+        return "neutral", f"No divergence found ({no_divergence} checked; {resource_regressions} resource {noun})"
     if no_divergence > 0:
         title = f"No divergence found ({no_divergence} checked"
         if unverifiable:
@@ -487,6 +517,7 @@ def publish_receipt(
     expected_head_sha: str | None = None,
     artifact_url: str | None = None,
     fail_on_divergence: bool = False,
+    fail_on_resource_regression: bool = False,
     create_check: bool = True,
     dry_run: bool = False,
     api_url: str = "https://api.github.com",
@@ -514,7 +545,11 @@ def publish_receipt(
         markdown = to_markdown(receipt_from_dict(data), artifact_url=artifact_url)
     except ValueError as exc:
         raise PublishError(f"invalid receipt: {exc}") from None
-    conclusion, title = check_conclusion(data, fail_on_divergence=fail_on_divergence)
+    conclusion, title = check_conclusion(
+        data,
+        fail_on_divergence=fail_on_divergence,
+        fail_on_resource_regression=fail_on_resource_regression,
+    )
     if dry_run:
         return PublishResult(
             comment=None,

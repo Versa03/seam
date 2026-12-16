@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -188,6 +189,271 @@ def test_repro_rejects_corrupt_args_encoded(toy, tmp_path):
     proc = _repro(repo, receipt, SLUGIFY)
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "cannot decode" in proc.stderr
+
+
+# ------------------------------------------------------------ resources advisory
+
+
+def _pair_for_cli():
+    from seam_diff.model import FunctionPair
+
+    return FunctionPair(
+        id="textkit/slug.py::slugify",
+        path="textkit/slug.py",
+        old_path="textkit/slug.py",
+        qualname="slugify",
+        old_src=None,
+        new_src=None,
+        old_span=None,
+        new_span=None,
+        status="modified",
+        signature_compat="same",
+        callable_kind="function",
+        complexity=1,
+    )
+
+
+def _resource_profile(
+    *,
+    mem: bool = False,
+    cpu: bool = False,
+    scaling: bool = False,
+    param: str = "items",
+    mem_ratio: float = 5.0,
+    cpu_ratio: float = 9.0,
+):
+    from seam_diff.model import ResourceProfile, ScalingProbe
+
+    return ResourceProfile(
+        samples_profiled=3,
+        old_peak_mem_bytes=100_000,
+        new_peak_mem_bytes=500_000,
+        mem_ratio=mem_ratio if mem else 1.0,
+        mem_regression=mem,
+        old_cpu_median_us=100.0,
+        new_cpu_median_us=900.0,
+        cpu_ratio=cpu_ratio if cpu else 1.0,
+        cpu_regression=cpu,
+        scaling=ScalingProbe(
+            param=param,
+            sizes=(64, 256, 1024),
+            points=(),
+            old_cpu_growth=1.2,
+            new_cpu_growth=4.8,
+            old_mem_growth=1.0,
+            new_mem_growth=1.0,
+            scaling_regression=scaling,
+        ),
+    )
+
+
+def _model_receipt(*, resources=None, verdict=None, fail_on_resource_regression: bool = False):
+    from seam_diff.model import Config, FunctionResult, Receipt, Verdict
+
+    if verdict is None:
+        verdict = Verdict.NO_DIVERGENCE_FOUND
+    result = FunctionResult(
+        pair=_pair_for_cli(),
+        verdict=verdict,
+        inputs_run=250,
+        resources=resources,
+    )
+    return Receipt(
+        repo="owner/name",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        seed=1729,
+        config=Config(fail_on_resource_regression=fail_on_resource_regression),
+        results=(result,),
+        started_at="2026-12-16T00:00:00Z",
+        elapsed_s=1.2,
+    )
+
+
+def _wire_check(monkeypatch, receipt, cfg):
+    import seam_diff.check as check_module
+    import seam_diff.config as config_module
+    import seam_diff.receipt as receipt_module
+
+    calls = []
+
+    def fake_run_check(repo, base, head, *, seed, cfg, fn_pattern=None, progress=None):
+        calls.append((repo, base, head, seed, cfg, fn_pattern))
+        return receipt
+
+    monkeypatch.setattr(check_module, "run_check", fake_run_check)
+    monkeypatch.setattr(config_module, "load_config", lambda repo: cfg)
+    monkeypatch.setattr(receipt_module, "to_json", lambda r: '{"schema": "seam/v1"}\n')
+    monkeypatch.setattr(receipt_module, "to_markdown", lambda r, **kwargs: "receipt\n")
+    return calls
+
+
+def test_table_resource_advisory_is_below_function_row_within_100_columns():
+    from seam_diff.cli import _table
+
+    profile = _resource_profile(mem=True, cpu=True, scaling=True)
+    text = _table(_model_receipt(resources=profile))
+    lines = text.splitlines()
+    assert all(len(line) <= 100 for line in lines), [len(line) for line in lines]
+    row_index = next(
+        index for index, line in enumerate(lines) if line.startswith("textkit/slug.py::slugify")
+    )
+    advisory = lines[row_index + 1]
+    assert advisory.startswith("    ")
+    assert "resource advisory" in advisory
+    assert "peak memory 5.0x" in advisory
+    assert "median CPU 9.0x" in advisory
+    assert "scaling items CPU growth 1.2x→4.8x" in advisory
+    assert not re.search(r"equivalent|proven|verified|guaranteed", text, re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    "kwargs,shown,hidden",
+    [
+        ({"mem": True}, ["peak memory 5.0x"], ["median CPU", "scaling"]),
+        ({"cpu": True}, ["median CPU 9.0x"], ["peak memory", "scaling"]),
+        ({"scaling": True}, ["scaling items CPU growth 1.2x→4.8x"], ["peak memory", "median CPU"]),
+    ],
+)
+def test_table_resource_advisory_lists_only_triggered_metrics(kwargs, shown, hidden):
+    from seam_diff.cli import _table
+
+    text = _table(_model_receipt(resources=_resource_profile(**kwargs)))
+    advisory = next(line for line in text.splitlines() if "resource advisory" in line)
+    for needle in shown:
+        assert needle in advisory
+    for needle in hidden:
+        assert needle not in advisory
+
+
+def test_table_omits_resource_advisory_without_regression():
+    from seam_diff.cli import _table
+
+    for resources in (None, _resource_profile()):
+        text = _table(_model_receipt(resources=resources))
+        assert "resource advisory" not in text
+
+
+def test_table_resource_advisory_truncates_to_100_columns():
+    from seam_diff.cli import _table
+
+    profile = _resource_profile(mem=True, cpu=True, scaling=True, param="x" * 180)
+    text = _table(_model_receipt(resources=profile))
+    lines = text.splitlines()
+    assert all(len(line) <= 100 for line in lines)
+    advisory = next(line for line in lines if "resource advisory" in line)
+    assert len(advisory) == 100
+    assert advisory.endswith("…")
+
+
+@pytest.mark.parametrize(
+    "fail_on_resource_regression,resources,expected",
+    [
+        (False, _resource_profile(mem=True), 0),
+        (False, _resource_profile(cpu=True), 0),
+        (False, _resource_profile(scaling=True), 0),
+        (True, _resource_profile(mem=True), 1),
+        (True, _resource_profile(cpu=True), 1),
+        (True, _resource_profile(scaling=True), 1),
+        (True, _resource_profile(), 0),
+        (True, None, 0),
+    ],
+)
+def test_seam_check_exit_code_with_resource_regressions(
+    monkeypatch, tmp_path, capsys, fail_on_resource_regression, resources, expected
+):
+    from seam_diff import cli
+    from seam_diff.model import Config
+
+    cfg = Config(fail_on_resource_regression=fail_on_resource_regression)
+    receipt = _model_receipt(
+        resources=resources,
+        fail_on_resource_regression=fail_on_resource_regression,
+    )
+    calls = _wire_check(monkeypatch, receipt, cfg)
+    out_dir = tmp_path / "out"
+    code = cli.main(
+        ["check", "--repo", str(tmp_path), "--out", str(out_dir), "--quiet"],
+        _reexec=False,
+    )
+    out = capsys.readouterr().out
+    assert calls and calls[0][3] == 1729
+    assert code == expected
+    assert (out_dir / "receipt.json").exists()
+    assert (out_dir / "receipt.md").exists()
+    if resources is not None and resources.has_regression:
+        assert "resource advisory" in out
+    else:
+        assert "resource advisory" not in out
+
+
+def test_seam_check_divergence_still_exits_1(monkeypatch, tmp_path, capsys):
+    from seam_diff import cli
+    from seam_diff.model import Config, Verdict
+
+    receipt = _model_receipt(verdict=Verdict.DIVERGENCE)
+    _wire_check(monkeypatch, receipt, Config())
+    code = cli.main(
+        ["check", "--repo", str(tmp_path), "--out", str(tmp_path / "out"), "--quiet"],
+        _reexec=False,
+    )
+    assert code == 1
+    assert "DIVERGENCE" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "extra,expected",
+    [
+        ([], False),
+        (["--fail-on-resource-regression"], True),
+        (["--fail-on-resource-regression", "--fail-on-divergence"], True),
+    ],
+)
+def test_seam_publish_forwards_fail_on_resource_regression(
+    monkeypatch, tmp_path, capsys, extra, expected
+):
+    import seam_diff.publish as publish_module
+    from seam_diff import cli
+    from seam_diff.publish import PublishResult
+
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text('{"schema": "seam/v1"}\n', encoding="utf-8")
+    calls = []
+
+    def fake_publish(path, **kwargs):
+        calls.append((path, kwargs))
+        return PublishResult(
+            comment=None,
+            check_run=None,
+            conclusion="neutral",
+            title="No divergence found (1 checked; 1 resource regression)",
+            markdown_chars=12,
+        )
+
+    monkeypatch.setattr(publish_module, "publish_receipt", fake_publish)
+    code = cli.main(
+        [
+            "publish",
+            "--receipt",
+            str(receipt),
+            "--repo",
+            "owner/name",
+            "--pr",
+            "7",
+            "--dry-run",
+            *extra,
+        ],
+        _reexec=False,
+    )
+    assert code == 0
+    assert len(calls) == 1
+    path, kwargs = calls[0]
+    assert path == receipt
+    assert kwargs["fail_on_resource_regression"] is expected
+    assert kwargs["fail_on_divergence"] is ("--fail-on-divergence" in extra)
+    assert kwargs["dry_run"] is True
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["conclusion"] == "neutral"
 
 
 # ---------------------------------------------------------------- watchdog

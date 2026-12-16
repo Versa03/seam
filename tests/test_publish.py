@@ -507,6 +507,138 @@ def test_check_conclusion_titles_from_real_receipts_have_no_banned_words():
             assert not BANNED.search(title), title
 
 
+def _resources(
+    *,
+    mem: bool = False,
+    cpu: bool = False,
+    scaling: bool = False,
+    mem_ratio: float = 4.0,
+    cpu_ratio: float = 6.0,
+) -> dict[str, Any]:
+    return {
+        "samples_profiled": 3,
+        "old_peak_mem_bytes": 100_000,
+        "new_peak_mem_bytes": 400_000,
+        "mem_ratio": mem_ratio,
+        "mem_regression": mem,
+        "old_cpu_median_us": 100.0,
+        "new_cpu_median_us": 600.0,
+        "cpu_ratio": cpu_ratio,
+        "cpu_regression": cpu,
+        "scaling": {
+            "param": "items",
+            "sizes": [64, 256, 1024],
+            "points": [],
+            "old_cpu_growth": 1.1,
+            "new_cpu_growth": 4.8,
+            "old_mem_growth": 1.0,
+            "new_mem_growth": 1.0,
+            "scaling_regression": scaling,
+        },
+    }
+
+
+def _regression_receipt(specs: list[dict[str, Any]]) -> dict[str, Any]:
+    results = [
+        _result(
+            f"pkg/mod.py::fn{index}",
+            verdict="NO_DIVERGENCE_FOUND",
+            inputs_run=200,
+            resources=spec,
+        )
+        for index, spec in enumerate(specs)
+    ]
+    return _receipt(results=results)
+
+
+def test_check_conclusion_without_resource_regressions_is_unchanged():
+    receipt = _regression_receipt([_resources()])
+    for fail in (False, True):
+        conclusion, title = check_conclusion(receipt, fail_on_resource_regression=fail)
+        assert conclusion == "success"
+        assert title == "No divergence found (1 checked)"
+    receipt["results"][0]["resources"] = None
+    assert check_conclusion(receipt, fail_on_resource_regression=True) == (
+        "success",
+        "No divergence found (1 checked)",
+    )
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"mem": True},
+        {"cpu": True},
+        {"scaling": True},
+    ],
+)
+def test_check_conclusion_with_one_resource_regression(spec):
+    receipt = _regression_receipt([_resources(**spec)])
+    advisory = check_conclusion(receipt)
+    assert advisory == ("neutral", "No divergence found (1 checked; 1 resource regression)")
+    failing = check_conclusion(receipt, fail_on_resource_regression=True)
+    assert failing == ("failure", "No divergence found; 1 resource regression")
+    assert check_conclusion(receipt, fail_on_divergence=True) == advisory
+    assert not BANNED.search(advisory[1])
+    assert not BANNED.search(failing[1])
+
+
+def test_check_conclusion_counts_multiple_resource_regressions_and_ignores_malformed_entries():
+    receipt = _regression_receipt([_resources(mem=True), _resources(cpu=True), _resources()])
+    receipt["results"].extend(
+        [
+            "not-a-dict",
+            _result(
+                "pkg/mod.py::bad1",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources={"mem_regression": "true"},
+            ),
+            _result(
+                "pkg/mod.py::bad2",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources={"scaling": {"scaling_regression": 1}},
+            ),
+            _result(
+                "pkg/mod.py::bad3",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources=[{"mem_regression": True}],
+            ),
+            _result("pkg/mod.py::none", verdict="NO_DIVERGENCE_FOUND", resources=None),
+        ]
+    )
+    assert check_conclusion(receipt) == (
+        "neutral",
+        "No divergence found (3 checked; 2 resource regressions)",
+    )
+    assert check_conclusion(receipt, fail_on_resource_regression=True) == (
+        "failure",
+        "No divergence found; 2 resource regressions",
+    )
+
+
+def test_check_conclusion_divergence_wins_over_resource_regressions():
+    receipt = _receipt(
+        results=[
+            _result(verdict="DIVERGENCE", inputs_run=10, divergence=_divergence()),
+            _result(
+                "pkg/mod.py::clean",
+                verdict="NO_DIVERGENCE_FOUND",
+                inputs_run=100,
+                resources=_resources(mem=True),
+            ),
+        ]
+    )
+    assert check_conclusion(receipt) == ("neutral", "1 divergence found")
+    assert check_conclusion(receipt, fail_on_divergence=True) == ("failure", "1 divergence found")
+    assert check_conclusion(receipt, fail_on_resource_regression=True) == (
+        "neutral",
+        "1 divergence found",
+    )
+    assert check_conclusion(
+        receipt, fail_on_divergence=True, fail_on_resource_regression=True
+    ) == ("failure", "1 divergence found")
+
+
 # ------------------------------------------------------------- argument validation
 
 
@@ -1095,6 +1227,62 @@ def test_publish_dry_run_conclusion_varies_with_fail_on_divergence(tmp_path):
     assert neutral.title == failing.title == "1 divergence found"
 
 
+def test_publish_dry_run_forwards_fail_on_resource_regression(tmp_path, monkeypatch):
+    import seam_diff.publish as publish_module
+
+    seen: list[dict[str, bool]] = []
+    real_check = publish_module.check_conclusion
+
+    def spy(data, **kwargs):
+        seen.append(kwargs)
+        return real_check(data, **kwargs)
+
+    monkeypatch.setattr(publish_module, "check_conclusion", spy)
+    receipt = _write_receipt(tmp_path, _no_div_receipt())
+    neutral = publish_receipt(receipt, repo="owner/name", pr_number=7, token=None, dry_run=True)
+    failing = publish_receipt(
+        receipt,
+        repo="owner/name",
+        pr_number=7,
+        token=None,
+        dry_run=True,
+        fail_on_resource_regression=True,
+    )
+    assert seen == [
+        {"fail_on_divergence": False, "fail_on_resource_regression": False},
+        {"fail_on_divergence": False, "fail_on_resource_regression": True},
+    ]
+    assert neutral.conclusion == "success"
+    assert failing.conclusion == "success"
+    assert neutral.title == failing.title == "No divergence found (1 checked)"
+
+
+def test_publish_dry_run_conclusion_tracks_resource_regression(tmp_path, monkeypatch):
+    import seam_diff.publish as publish_module
+
+    data = _regression_receipt([_resources(mem=True)])
+    receipt = _write_receipt(tmp_path, data)
+    monkeypatch.setattr(publish_module, "validate_receipt_json", lambda text, **kw: data)
+    monkeypatch.setattr(publish_module, "receipt_from_dict", lambda payload: object())
+    monkeypatch.setattr(
+        publish_module, "to_markdown", lambda model, **kw: "# receipt\n", raising=False
+    )
+    advisory = publish_receipt(receipt, repo="owner/name", pr_number=7, token=None, dry_run=True)
+    failing = publish_receipt(
+        receipt,
+        repo="owner/name",
+        pr_number=7,
+        token=None,
+        dry_run=True,
+        fail_on_resource_regression=True,
+    )
+    assert advisory.conclusion == "neutral"
+    assert advisory.title == "No divergence found (1 checked; 1 resource regression)"
+    assert advisory.markdown_chars == len("# receipt\n")
+    assert failing.conclusion == "failure"
+    assert failing.title == "No divergence found; 1 resource regression"
+
+
 # ------------------------------------------------------------------- token safety
 
 
@@ -1184,7 +1372,14 @@ def test_cli_publish_help_lists_both_head_sha_aliases():
     assert "--expected-head-sha" in proc.stdout
     assert "--head-sha" in proc.stdout
     assert proc.stdout.index("--expected-head-sha") < proc.stdout.index("--head-sha")
-    for flag in ("--artifact-url", "--fail-on-divergence", "--no-check-run", "--dry-run", "--api-url"):
+    for flag in (
+        "--artifact-url",
+        "--fail-on-divergence",
+        "--fail-on-resource-regression",
+        "--no-check-run",
+        "--dry-run",
+        "--api-url",
+    ):
         assert flag in proc.stdout
 
 

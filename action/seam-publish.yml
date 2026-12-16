@@ -175,14 +175,18 @@ jobs:
           import tomllib
 
           fail_on_divergence = False
+          fail_on_resource_regression = False
           try:
               with open("seam.toml", "rb") as fh:
                   data = tomllib.load(fh)
               fail_on_divergence = isinstance(data, dict) and data.get("fail_on_divergence") is True
+              fail_on_resource_regression = isinstance(data, dict) and data.get("fail_on_resource_regression") is True
           except (OSError, ValueError):
               fail_on_divergence = False
+              fail_on_resource_regression = False
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"fail_on_divergence={'true' if fail_on_divergence else 'false'}\n")
+              fh.write(f"fail_on_resource_regression={'true' if fail_on_resource_regression else 'false'}\n")
           PY
 
       - name: Set up Python 3.11
@@ -228,6 +232,7 @@ jobs:
           PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
           HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
           FAIL_ON_DIVERGENCE: ${{ steps.config.outputs.fail_on_divergence }}
+          FAIL_ON_RESOURCE_REGRESSION: ${{ steps.config.outputs.fail_on_resource_regression }}
           ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/artifacts/${{ steps.download.outputs.artifact_id }}
         run: |
           set -euo pipefail
@@ -249,5 +254,8 @@ jobs:
           args+=("$head_flag" "$HEAD_SHA")
           if [ "$FAIL_ON_DIVERGENCE" = "true" ]; then
             args+=(--fail-on-divergence)
+          fi
+          if [ "$FAIL_ON_RESOURCE_REGRESSION" = "true" ]; then
+            args+=(--fail-on-resource-regression)
           fi
           .seam-venv/bin/seam "${args[@]}"
