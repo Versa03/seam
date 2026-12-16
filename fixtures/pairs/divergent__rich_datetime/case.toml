@@ -1,0 +1,5 @@
+function = "add_ms"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["datetime.datetime(2000, 1, 1, 0, 0)", "datetime.timedelta(microseconds=1)"]
+note = "microseconds dropped from the timedelta before adding"

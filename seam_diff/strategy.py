@@ -245,7 +245,7 @@ def _reject_iterators(value: Any) -> None:
 
 
 _PLAIN_DATA_TYPES = (
-    type(None), bool, int, float, complex, str, bytes,
+    type(None), bool, int, float, complex, str, bytes, bytearray, range,
     Decimal, Fraction, _datetime.date, _datetime.time, _datetime.datetime, _datetime.timedelta,
     uuid.UUID, ipaddress.IPv4Address, ipaddress.IPv6Address,
 )
@@ -963,7 +963,7 @@ def _value_weight(value: Any, budget: int) -> int:
         raise StrategyError("result is too large")
     if isinstance(value, _ITERATOR_TYPES):
         raise StrategyError(_PLAIN_DATA_MSG)
-    if isinstance(value, (str, bytes)):
+    if isinstance(value, (str, bytes, bytearray)):
         if len(value) > _MAX_SEQ_LEN or len(value) > budget:
             raise StrategyError("result is too large")
         return len(value)
@@ -2122,6 +2122,28 @@ def _scalar(name: str, consts: Constants = NO_CONSTANTS) -> tuple[SearchStrategy
         return st.binary(max_size=_MAX_TEXT), f"st.binary(max_size={_MAX_TEXT})"
     if name in ("None", "NoneType"):
         return st.none(), "st.none()"
+    if name in ("Decimal", "decimal.Decimal"):
+        return (
+            st.decimals(min_value="-1000000", max_value="1000000", allow_nan=False, allow_infinity=False),
+            "st.decimals(min_value='-1000000', max_value='1000000', allow_nan=False, allow_infinity=False)",
+        )
+    if name in ("Fraction", "fractions.Fraction"):
+        return (
+            st.fractions(min_value=-10000, max_value=10000, max_denominator=1000),
+            "st.fractions(min_value=-10000, max_value=10000, max_denominator=1000)",
+        )
+    if name in ("date", "datetime.date"):
+        return st.dates(), "st.dates()"
+    if name in ("time", "datetime.time"):
+        return st.times(), "st.times()"
+    if name in ("datetime", "datetime.datetime"):
+        return st.datetimes(), "st.datetimes()"
+    if name in ("timedelta", "datetime.timedelta"):
+        return st.timedeltas(), "st.timedeltas()"
+    if name in ("UUID", "uuid.UUID"):
+        return st.uuids(), "st.uuids()"
+    if name == "bytearray":
+        return st.binary(max_size=_MAX_TEXT).map(bytearray), f"st.binary(max_size={_MAX_TEXT}).map(bytearray)"
     return None
 
 
@@ -2131,6 +2153,8 @@ def _base_name(node: ast.expr) -> str | None:
     if isinstance(node, ast.Attribute):
         if isinstance(node.value, ast.Name) and node.value.id in ("typing", "t"):
             return node.attr
+        if isinstance(node.value, ast.Name) and node.value.id in ("decimal", "fractions", "datetime", "uuid"):
+            return f"{node.value.id}.{node.attr}"
     return None
 
 

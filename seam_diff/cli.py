@@ -57,6 +57,12 @@ def _table(receipt) -> str:
                     if resources.cpu_ratio is not None
                     else "median CPU flagged"
                 )
+            if resources.opcode_regression:
+                parts.append(
+                    f"opcodes {resources.opcode_ratio:.1f}x"
+                    if resources.opcode_ratio is not None
+                    else "opcodes flagged"
+                )
             scaling = resources.scaling
             if scaling is not None and scaling.scaling_regression:
                 old_growth = scaling.old_cpu_growth
@@ -67,6 +73,8 @@ def _table(receipt) -> str:
                     )
                 else:
                     parts.append(f"scaling {scaling.param} growth flagged")
+                if scaling.old_class is not None and scaling.new_class is not None:
+                    parts.append(f"scaling {scaling.param} class {scaling.old_class}→{scaling.new_class}")
             prefix = "    ⚠️ resource advisory: "
             breadth = max(0, 100 - len(prefix))
             lines.append(prefix + _cut("; ".join(parts) or "flagged", breadth))
@@ -195,8 +203,8 @@ def _cmd_repro(args: argparse.Namespace) -> int:
         print(f"new:   {_describe(_obs_ns(div.get('new')), field == 'mutation')}")
         print(
             f"{args.fn} cannot be replayed automatically: the counterexample contains "
-            "non-replayable argument types (such as Decimal, Fraction, "
-            "date/datetime, or custom objects) that are not encodable in receipt.json",
+            "non-replayable argument types (such as custom objects or non-allowlisted "
+            "types) that are not encodable in receipt.json",
             file=sys.stderr,
         )
         return EXIT_TOOL_ERROR

@@ -138,7 +138,8 @@ def test_repro_reports_recorded_call_when_args_not_encoded(toy, tmp_path):
         shown = obs.get("value_repr") or obs.get("exc_type") or obs.get("kind")
         assert shown in proc.stdout
     assert "non-replayable" in proc.stderr
-    assert "Decimal" in proc.stderr
+    assert "custom objects" in proc.stderr
+    assert "Decimal" not in proc.stderr
 
 
 def test_repro_rejects_non_divergence_fn(toy):
@@ -191,6 +192,151 @@ def test_repro_rejects_corrupt_args_encoded(toy, tmp_path):
     assert "cannot decode" in proc.stderr
 
 
+def test_repro_rejects_malformed_rich_args_encoded(toy, tmp_path):
+    repo, out = toy
+    data = _load_receipt(out)
+    _entry(data, SLUGIFY)["divergence"]["args_encoded"] = {"t": "decimal", "v": "not-a-decimal"}
+    receipt = _write_receipt(tmp_path, data)
+    proc = _repro(repo, receipt, SLUGIFY)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "cannot decode" in proc.stderr
+
+
+# ------------------------------------------------------------ rich types e2e
+
+RICHKIT_BASE = {
+    "richkit/__init__.py": "",
+    "richkit/money.py": '''from decimal import ROUND_UP, Decimal
+
+
+def round_cents(amount: Decimal) -> Decimal:
+    return (amount * Decimal("0.2")).quantize(Decimal("0.01"), rounding=ROUND_UP)
+''',
+    "richkit/ratio.py": '''from fractions import Fraction
+
+
+def third(x: Fraction) -> Fraction:
+    return x / 3
+''',
+    "richkit/clock.py": '''from datetime import datetime, timedelta
+
+
+def add_ms(dt: datetime, delta: timedelta) -> datetime:
+    return dt + delta
+''',
+    "richkit/ident.py": '''import uuid
+
+
+def short_id(u: uuid.UUID) -> str:
+    return u.hex[:12]
+''',
+    "richkit/blob.py": '''def hex_id(data: bytearray) -> str:
+    return data.hex()
+''',
+    "richkit/spans.py": '''def size(r: range) -> int:
+    return len(r)
+''',
+    "seam.toml": '''pure = ["richkit/ident.py::short_id"]
+
+[strategies."richkit/spans.py::size"]
+r = "st.tuples(st.integers(-5, 5), st.integers(-5, 10), st.one_of(st.just(1), st.just(2), st.just(3))).map(lambda t: range(t[0], t[1], t[2]))"
+''',
+}
+
+RICHKIT_HEAD = {
+    "richkit/money.py": '''from decimal import ROUND_DOWN, Decimal
+
+
+def round_cents(amount: Decimal) -> Decimal:
+    return (amount * Decimal("0.2")).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+''',
+    "richkit/ratio.py": '''from fractions import Fraction
+
+
+def third(x: Fraction) -> Fraction:
+    return Fraction(float(x) / 3)
+''',
+    "richkit/clock.py": '''from datetime import datetime, timedelta
+
+
+def add_ms(dt: datetime, delta: timedelta) -> datetime:
+    return dt + timedelta(days=delta.days, seconds=delta.seconds)
+''',
+    "richkit/ident.py": '''import uuid
+
+
+def short_id(u: uuid.UUID) -> str:
+    return u.hex[-12:]
+''',
+    "richkit/blob.py": '''def hex_id(data: bytearray) -> str:
+    return data.hex().upper()
+''',
+    "richkit/spans.py": '''def size(r: range) -> int:
+    return max(0, r.stop - r.start)
+''',
+}
+
+RICH_FUNCTIONS = [
+    ("richkit/money.py::round_cents", "decimal"),
+    ("richkit/ratio.py::third", "fraction"),
+    ("richkit/clock.py::add_ms", "datetime"),
+    ("richkit/ident.py::short_id", "uuid"),
+    ("richkit/blob.py::hex_id", "bytearray"),
+    ("richkit/spans.py::size", "range"),
+]
+
+
+def _git(repo, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=rich", "-c", "user.email=rich@example.invalid", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture(scope="module")
+def richkit(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("cli-richkit") / "repo"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    for files, message in ((RICHKIT_BASE, "base"), (RICHKIT_HEAD, "head")):
+        for rel, text in files.items():
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", message)
+    out = tmp_path_factory.mktemp("cli-richkit-out")
+    proc = _seam(repo, "check", "--repo", str(repo), "--out", str(out), "--quiet")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    return repo, out
+
+
+def test_check_and_repro_cover_rich_argument_types(richkit):
+    repo, out = richkit
+    data = _load_receipt(out)
+    for fn, tag in RICH_FUNCTIONS:
+        entry = _entry(data, fn)
+        assert entry["verdict"] == "DIVERGENCE", fn
+        div = entry["divergence"]
+        assert div["args_encoded"] is not None, fn
+        assert f'"t": "{tag}"' in json.dumps(div["args_encoded"]), fn
+        proc = _repro(repo, out / "receipt.json", fn)
+        assert proc.returncode == 1, fn + proc.stdout + proc.stderr
+        assert "divergence reproduces" in proc.stdout, fn
+
+
+def test_rich_range_counterexample_decodes_to_range(richkit):
+    from seam_diff.codec import decode
+
+    _, out = richkit
+    div = _entry(_load_receipt(out), "richkit/spans.py::size")["divergence"]
+    args, kwargs = decode(div["args_encoded"])
+    assert len(args) == 1 and isinstance(args[0], range)
+    assert kwargs == {}
+    assert args[0].step != 0
+
+
 # ------------------------------------------------------------ resources advisory
 
 
@@ -218,6 +364,9 @@ def _resource_profile(
     mem: bool = False,
     cpu: bool = False,
     scaling: bool = False,
+    opcode: bool = False,
+    old_class: str | None = None,
+    new_class: str | None = None,
     param: str = "items",
     mem_ratio: float = 5.0,
     cpu_ratio: float = 9.0,
@@ -234,6 +383,8 @@ def _resource_profile(
         new_cpu_median_us=900.0,
         cpu_ratio=cpu_ratio if cpu else 1.0,
         cpu_regression=cpu,
+        opcode_ratio=5.0 if opcode else 1.0,
+        opcode_regression=opcode,
         scaling=ScalingProbe(
             param=param,
             sizes=(64, 256, 1024),
@@ -243,6 +394,8 @@ def _resource_profile(
             old_mem_growth=1.0,
             new_mem_growth=1.0,
             scaling_regression=scaling,
+            old_class=old_class,
+            new_class=new_class,
         ),
     )
 
@@ -324,6 +477,29 @@ def test_table_resource_advisory_lists_only_triggered_metrics(kwargs, shown, hid
         assert needle in advisory
     for needle in hidden:
         assert needle not in advisory
+
+
+def test_table_resource_advisory_shows_opcode_ratio_and_scaling_classes():
+    from seam_diff.cli import _table
+
+    opcode_text = _table(_model_receipt(resources=_resource_profile(opcode=True)))
+    opcode_advisory = next(line for line in opcode_text.splitlines() if "resource advisory" in line)
+    assert "opcodes 5.0x" in opcode_advisory
+    assert "class" not in opcode_advisory
+
+    class_text = _table(
+        _model_receipt(resources=_resource_profile(scaling=True, old_class="linear", new_class="quadratic"))
+    )
+    lines = class_text.splitlines()
+    assert all(len(line) <= 100 for line in lines)
+    class_advisory = next(line for line in lines if "resource advisory" in line)
+    assert "scaling items class linear→quadratic" in class_advisory
+    assert "opcodes" not in class_advisory
+
+    quiet = _table(_model_receipt(resources=_resource_profile(scaling=True)))
+    quiet_advisory = next(line for line in quiet.splitlines() if "resource advisory" in line)
+    assert "opcodes" not in quiet_advisory
+    assert "class" not in quiet_advisory
 
 
 def test_table_omits_resource_advisory_without_regression():

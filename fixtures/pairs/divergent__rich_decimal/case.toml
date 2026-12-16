@@ -1,0 +1,5 @@
+function = "tip"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["Decimal('0.33')"]
+note = "ROUND_UP replaced by ROUND_DOWN in quantize"

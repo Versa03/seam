@@ -1,0 +1,5 @@
+function = "third"
+expect = "DIVERGENCE"
+field = "value"
+witness = ["Fraction(1, 1)"]
+note = "exact division by three replaced by float division"
