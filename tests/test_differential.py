@@ -798,7 +798,7 @@ def test_profile_runs_only_on_no_divergence_found():
     assert result.resources.samples_profiled > 0
     assert result.resources.scaling is not None
     assert result.resources.scaling.param == "xs"
-    assert result.resources.scaling.sizes == (64, 256, 1024)
+    assert result.resources.scaling.sizes == (32, 64, 128, 256, 512, 1024)
     assert workers[0].profile_calls and workers[1].profile_calls
     assert workers[2].profile_calls == []
     module, qualname, args, kwargs, seed, timeout_s, repeats, budget_s = workers[0].profile_calls[0]

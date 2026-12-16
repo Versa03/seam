@@ -157,12 +157,14 @@ class WorkerHandle:
             base = _windows_base_python()
             if base is not None:
                 python_exe = base
-                purelib = sysconfig.get_paths().get("purelib")
-                if purelib:
+                paths = sysconfig.get_paths()
+                site_dirs = [d for d in (paths.get("purelib"), paths.get("platlib")) if d]
+                unique_dirs = list(dict.fromkeys(site_dirs))
+                if unique_dirs:
                     existing = env.get("PYTHONPATH")
-                    env["PYTHONPATH"] = os.pathsep.join(
-                        [purelib, existing] if existing else [purelib]
-                    )
+                    if existing:
+                        unique_dirs.append(existing)
+                    env["PYTHONPATH"] = os.pathsep.join(unique_dirs)
         cmd = [
             python_exe,
             "-u",
