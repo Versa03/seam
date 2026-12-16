@@ -12,6 +12,7 @@ import gc
 import importlib
 import importlib.util
 import itertools
+import math
 import os
 import random
 import statistics
@@ -423,16 +424,24 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
     raw_args = tuple(req.get("args", ()))
     raw_kwargs = dict(req.get("kwargs", {}))
     seed = int(req.get("seed", 0))
-    try:
-        repeats = int(req.get("repeats", 5))
-    except (TypeError, ValueError):
+    raw_repeats = req.get("repeats", 5)
+    if isinstance(raw_repeats, bool):
         repeats = 5
+    else:
+        try:
+            repeats = int(raw_repeats)
+        except (TypeError, ValueError):
+            repeats = 5
     repeats = max(1, min(50, repeats))
-    try:
-        budget_s = float(req.get("budget_s", 1.5))
-    except (TypeError, ValueError):
+    raw_budget = req.get("budget_s", 1.5)
+    if isinstance(raw_budget, bool):
         budget_s = 1.5
-    if budget_s != budget_s or budget_s <= 0:
+    else:
+        try:
+            budget_s = float(raw_budget)
+        except (TypeError, ValueError):
+            budget_s = 1.5
+    if not math.isfinite(budget_s) or budget_s <= 0:
         budget_s = 1.5
     clock_name, clock_fn = _profile_clock()
 

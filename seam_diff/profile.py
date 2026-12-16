@@ -317,13 +317,19 @@ def _extract_measure(old_stats: Any, new_stats: Any) -> _Measured | None:
             return None
         if getattr(new_stats, "kind", None) != "return":
             return None
+        old_cpu = float(old_stats.cpu_median_us)
+        new_cpu = float(new_stats.cpu_median_us)
+        old_iqr = float(old_stats.cpu_iqr_us)
+        new_iqr = float(new_stats.cpu_iqr_us)
+        if not all(math.isfinite(v) and v >= 0.0 for v in (old_cpu, new_cpu, old_iqr, new_iqr)):
+            return None
         return _Measured(
             old_peak=int(old_stats.peak_mem_bytes),
             new_peak=int(new_stats.peak_mem_bytes),
-            old_cpu=float(old_stats.cpu_median_us),
-            new_cpu=float(new_stats.cpu_median_us),
-            old_iqr=float(old_stats.cpu_iqr_us),
-            new_iqr=float(new_stats.cpu_iqr_us),
+            old_cpu=old_cpu,
+            new_cpu=new_cpu,
+            old_iqr=old_iqr,
+            new_iqr=new_iqr,
         )
     except Exception:
         return None

@@ -268,7 +268,10 @@ def run_function(pair: FunctionPair, plan: StrategyPlan, old: Any, new: Any, old
                     state.inputs_rejected += 1
                 if (state.sampler is not None
                         and old_obs.kind == "return" and new_obs.kind == "return"):
-                    state.sampler.add(ca.args, ca.kwargs)
+                    try:
+                        state.sampler.add(ca.args, ca.kwargs)
+                    except Exception:
+                        pass
             return
         if in_generate:
             state.inputs_run += 1
