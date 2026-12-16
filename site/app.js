@@ -37,6 +37,8 @@ const FIELD_TEXT = {
   mutation: "argument mutation differs",
 };
 
+const SCENARIO_ORDER = ["pr1", "pr2", "pr3", "custom"];
+
 const PRESETS = {
   pr1: {
     receiptKey: "pr1",
@@ -98,6 +100,7 @@ const PRESETS = {
     commentMeta: "comment #7772193459 · updated in place <!-- seam:v1 -->",
     caption:
       "Follow-up push refactored ordinalize to an f-string. Workflow B updated comment #7772193459 in place with zero duplicate comments.",
+    highlightId: "demo/sample_pkg/textkit.py::ordinalize",
     diff: [
       "@@ -14,13 +14,15 @@ def ordinal(number: int) -> str:",
       '     """Return the English ordinal suffix for an integer."""',
@@ -153,6 +156,170 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function makeCopyButton(text, label = "Copy") {
+  const btn = el("button", "copy-btn");
+  btn.type = "button";
+  btn.setAttribute("aria-label", label);
+  btn.append(el("span", "copy-state copy-idle", "Copy"));
+  const done = el("span", "copy-state copy-done", "Copied");
+  done.setAttribute("aria-hidden", "true");
+  btn.append(done);
+  btn.addEventListener("click", () => copyText(text, btn, label));
+  return btn;
+}
+
+/* Sonner-inspired toast with visibility-aware pause */
+let activeToastTimer = null;
+let toastRemaining = 0;
+let toastStartedAt = 0;
+let currentToast = null;
+
+function dismissToast(node) {
+  if (!node || !node.isConnected) return;
+  node.dataset.leaving = "true";
+  setTimeout(() => {
+    if (node.isConnected) node.remove();
+    if (currentToast === node) currentToast = null;
+  }, 220);
+}
+
+function scheduleToastDismiss(node, ms) {
+  clearTimeout(activeToastTimer);
+  toastRemaining = ms;
+  toastStartedAt = performance.now();
+  activeToastTimer = setTimeout(() => dismissToast(node), ms);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!currentToast) return;
+  if (document.hidden) {
+    clearTimeout(activeToastTimer);
+    toastRemaining = Math.max(400, toastRemaining - (performance.now() - toastStartedAt));
+  } else {
+    scheduleToastDismiss(currentToast, toastRemaining);
+  }
+});
+
+function showToast(message, tone = "green") {
+  const region = document.getElementById("toast-region");
+  if (!region) return;
+  if (currentToast) dismissToast(currentToast);
+  const toast = el("div", "toast");
+  const dotClass = tone === "red" ? "dot-red" : tone === "amber" ? "dot-amber" : "dot-green";
+  toast.append(el("span", `dot ${dotClass}`));
+  toast.append(el("span", "", message));
+  region.append(toast);
+  currentToast = toast;
+  scheduleToastDismiss(toast, 2400);
+}
+
+async function copyText(text, button, label = "Copied to clipboard") {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.dataset.copied = "true";
+    clearTimeout(button._copyTimer);
+    button._copyTimer = setTimeout(() => {
+      delete button.dataset.copied;
+    }, 1300);
+    showToast(label, "green");
+  } catch {
+    showToast("Clipboard access unavailable", "red");
+  }
+}
+
+/* Origin-aware tooltips: initial delay, instant on subsequent hovers */
+function initTooltips() {
+  const tip = document.getElementById("floating-tooltip");
+  if (!tip) return;
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+  let openTimer = null;
+  let warmTimer = null;
+  let warm = false;
+
+  function place(target) {
+    const rect = target.getBoundingClientRect();
+    tip.textContent = target.dataset.tip;
+    tip.hidden = false;
+    const tipRect = tip.getBoundingClientRect();
+    const top = Math.max(8, rect.top - tipRect.height - 8);
+    const left = Math.min(
+      window.innerWidth - tipRect.width - 8,
+      Math.max(8, rect.left + rect.width / 2 - tipRect.width / 2)
+    );
+    tip.style.top = `${top}px`;
+    tip.style.left = `${left}px`;
+    tip.style.setProperty("--tip-origin", "bottom center");
+  }
+
+  for (const target of document.querySelectorAll("[data-tip]")) {
+    target.addEventListener("pointerenter", () => {
+      if (!finePointer.matches) return;
+      clearTimeout(openTimer);
+      clearTimeout(warmTimer);
+      if (warm) {
+        tip.dataset.instant = "true";
+        place(target);
+        delete tip.dataset.hidden;
+        return;
+      }
+      openTimer = setTimeout(() => {
+        delete tip.dataset.instant;
+        tip.dataset.hidden = "true";
+        place(target);
+        requestAnimationFrame(() => {
+          delete tip.dataset.hidden;
+          warm = true;
+        });
+      }, 240);
+    });
+
+    target.addEventListener("pointerleave", () => {
+      clearTimeout(openTimer);
+      tip.dataset.hidden = "true";
+      warmTimer = setTimeout(() => {
+        warm = false;
+        tip.hidden = true;
+      }, 320);
+    });
+  }
+}
+
+/* Clip-path tab overlay synced to active tab geometry */
+function buildTabOverlay() {
+  const source = document.getElementById("scenario-tabs");
+  const overlay = document.getElementById("scenario-tabs-overlay");
+  overlay.replaceChildren();
+  for (const tab of source.querySelectorAll(".tab")) {
+    const clone = tab.cloneNode(true);
+    clone.removeAttribute("role");
+    clone.removeAttribute("aria-selected");
+    clone.tabIndex = -1;
+    overlay.append(clone);
+  }
+}
+
+function syncTabClip(instant = false) {
+  const shell = document.getElementById("scenario-tabs-shell");
+  const source = document.getElementById("scenario-tabs");
+  const overlay = document.getElementById("scenario-tabs-overlay");
+  const tabs = [...source.querySelectorAll(".tab")];
+  if (!tabs.length) return;
+
+  const firstTop = tabs[0].offsetTop;
+  const wrapped = tabs.some((t) => Math.abs(t.offsetTop - firstTop) > 4);
+  shell.dataset.wrapped = String(wrapped);
+  if (wrapped) return;
+
+  const active = source.querySelector(".tab.active") || tabs[0];
+  const totalWidth = source.offsetWidth;
+  if (!totalWidth) return;
+
+  const leftPct = (active.offsetLeft / totalWidth) * 100;
+  const rightPct = ((totalWidth - (active.offsetLeft + active.offsetWidth)) / totalWidth) * 100;
+  overlay.dataset.instant = instant ? "true" : "false";
+  overlay.style.clipPath = `inset(0 ${rightPct.toFixed(2)}% 0 ${leftPct.toFixed(2)}% round 7px)`;
 }
 
 function fmtPct(value) {
@@ -244,23 +411,10 @@ function buildSnippet(result) {
   return null;
 }
 
-async function copyText(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-    const old = button.textContent;
-    button.textContent = "Copied";
-    setTimeout(() => {
-      button.textContent = old;
-    }, 1200);
-  } catch {
-    button.textContent = "Copy failed";
-  }
-}
-
-function renderReceiptInto(container, receipt) {
+function renderReceiptInto(container, receipt, highlightId = null) {
   container.replaceChildren();
 
-  const title = el("h3", "receipt-title");
+  const title = el("h3", "receipt-title tabular");
   title.append("Behavior Receipt · ");
   title.append(el("code", "", (receipt.base_sha || "").slice(0, 7)));
   title.append(" -> ");
@@ -271,7 +425,7 @@ function renderReceiptInto(container, receipt) {
   const divCount = t.divergence || 0;
   const totals = el(
     "p",
-    "receipt-totals",
+    "receipt-totals tabular",
     `${divCount} divergence${divCount === 1 ? "" : "s"} · ${t.no_divergence_found || 0} no divergence found · ${t.unverifiable || 0} unverifiable · ${t.skipped || 0} skipped · ${Math.round(receipt.elapsed_s || 0)} s`
   );
   container.append(totals);
@@ -281,7 +435,7 @@ function renderReceiptInto(container, receipt) {
   );
 
   const tableWrap = el("div", "receipt-table-wrap");
-  const table = el("table", "receipt-table");
+  const table = el("table", "receipt-table tabular");
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
   for (const h of ["Function", "Verdict", "Inputs", "Branch cov (old -> new)"]) {
@@ -293,6 +447,7 @@ function renderReceiptInto(container, receipt) {
   const tbody = document.createElement("tbody");
   for (const r of ordered) {
     const tr = document.createElement("tr");
+    if (highlightId && r.id === highlightId) tr.className = "row-highlight";
     const fnTd = document.createElement("td");
     fnTd.append(el("code", "", r.id));
     tr.append(fnTd);
@@ -356,10 +511,7 @@ function renderReceiptInto(container, receipt) {
       const reproRow = el("div", "detail-row");
       reproRow.append(el("span", "k", "Repro:"));
       reproRow.append(el("code", "", reproCmd));
-      const copyRepro = el("button", "copy-btn", "Copy");
-      copyRepro.type = "button";
-      copyRepro.addEventListener("click", () => copyText(reproCmd, copyRepro));
-      reproRow.append(copyRepro);
+      reproRow.append(makeCopyButton(reproCmd, "Copied seam repro command"));
       kv.append(reproRow);
 
       const snippet = buildSnippet(r);
@@ -367,22 +519,18 @@ function renderReceiptInto(container, receipt) {
         const wrap = el("div", "snippet-wrap");
         const head = el("div", "snippet-head");
         head.append(el("span", "", "pytest regression snippet"));
-        const copySnip = el("button", "copy-btn", "Copy");
-        copySnip.type = "button";
-        copySnip.addEventListener("click", () => copyText(snippet, copySnip));
-        head.append(copySnip);
+        head.append(makeCopyButton(snippet, "Copied pytest snippet"));
         wrap.append(head);
-        const pre = el("pre", "snippet-code", snippet);
-        wrap.append(pre);
+        wrap.append(el("pre", "snippet-code", snippet));
         kv.append(wrap);
       }
     } else if (r.verdict === "NO_DIVERGENCE_FOUND") {
-      const row = el("div", "detail-row");
+      const row = el("div", "detail-row tabular");
       row.append(el("span", "k", "Inputs:"));
       row.append(el("span", "", `${r.inputs_run} run, ${r.inputs_rejected || 0} rejected, ${r.inconclusive || 0} inconclusive`));
       kv.append(row);
       if (r.coverage) {
-        const covRow = el("div", "detail-row");
+        const covRow = el("div", "detail-row tabular");
         covRow.append(el("span", "k", "Coverage:"));
         covRow.append(el("span", "", `${fmtPct(r.coverage.old_branch_pct)} old -> ${fmtPct(r.coverage.new_branch_pct)} new`));
         kv.append(covRow);
@@ -404,7 +552,7 @@ function renderReceiptInto(container, receipt) {
     container.append(details);
   }
 
-  const footer = el("div", "receipt-footer");
+  const footer = el("div", "receipt-footer tabular");
   footer.append(el("div", "", DISCLAIMER));
   footer.append(el("div", "", `Seed ${receipt.seed} · seam ${receipt.tool_version || "0.1.0"}`));
   container.append(footer);
@@ -458,7 +606,22 @@ function renderDiff(lines) {
   }
 }
 
-function renderActiveScenario() {
+function blurCrossfadeStage(updateFn, animate = true) {
+  const stage = document.getElementById("receipt-stage");
+  if (!animate || !stage) {
+    updateFn();
+    return;
+  }
+  stage.classList.add("is-transitioning");
+  setTimeout(() => {
+    updateFn();
+    requestAnimationFrame(() => {
+      stage.classList.remove("is-transitioning");
+    });
+  }, 95);
+}
+
+function renderActiveScenario({ animate = false } = {}) {
   const presetPane = document.getElementById("workbench-presets");
   const customPane = document.getElementById("workbench-custom");
 
@@ -501,69 +664,109 @@ function renderActiveScenario() {
   pill.className = `check-pill check-${check.conclusion}`;
   pill.textContent = `Seam Behavior Receipt: ${check.conclusion} (${check.title})`;
 
-  renderReceiptInto(document.getElementById("receipt-rendered"), receipt);
-  document.getElementById("receipt-json").textContent = JSON.stringify(receipt, null, 2);
-
-  document.getElementById("receipt-rendered").classList.toggle("hidden", activeView !== "rendered");
-  document.getElementById("receipt-json").classList.toggle("hidden", activeView !== "json");
+  blurCrossfadeStage(() => {
+    renderReceiptInto(document.getElementById("receipt-rendered"), receipt, spec.highlightId || null);
+    document.getElementById("receipt-json").textContent = JSON.stringify(receipt, null, 2);
+    document.getElementById("receipt-rendered").classList.toggle("hidden", activeView !== "rendered");
+    document.getElementById("receipt-json").classList.toggle("hidden", activeView !== "json");
+  }, animate);
 }
 
-function renderTaxonomy(filter = "all") {
+function selectScenario(scenario, { viaKeyboard = false } = {}) {
+  if (activeScenario === scenario) return;
+  activeScenario = scenario;
+  const tabs = document.querySelectorAll("#scenario-tabs .tab");
+  for (const tab of tabs) {
+    const isMe = tab.dataset.scenario === scenario;
+    tab.classList.toggle("active", isMe);
+    tab.setAttribute("aria-selected", String(isMe));
+  }
+  syncTabClip(viaKeyboard);
+  renderActiveScenario({ animate: !viaKeyboard });
+}
+
+function renderTaxonomy(filter = "all", animate = false) {
   const grid = document.getElementById("taxonomy-grid");
   grid.replaceChildren();
   const items = filter === "all" ? TAXONOMY : TAXONOMY.filter((i) => i.cat === filter);
-  for (const item of items) {
+  items.forEach((item, index) => {
     const card = el("div", "tax-card");
     const top = el("div", "tax-top");
     top.append(el("code", "tax-code", item.code));
     top.append(el("span", "tax-cat", item.cat));
     card.append(top);
     card.append(el("p", "", item.text));
+    if (animate) {
+      card.dataset.entering = "true";
+      card.style.transitionDelay = `${Math.min(index * 30, 180)}ms`;
+    }
     grid.append(card);
-  }
+    if (animate) {
+      requestAnimationFrame(() => {
+        delete card.dataset.entering;
+      });
+    }
+  });
 }
 
 function wireEvents() {
-  for (const btn of document.querySelectorAll(".tab")) {
-    btn.addEventListener("click", () => {
-      activeScenario = btn.dataset.scenario;
-      for (const other of document.querySelectorAll(".tab")) {
-        const isMe = other === btn;
-        other.classList.toggle("active", isMe);
-        other.setAttribute("aria-selected", String(isMe));
-      }
-      renderActiveScenario();
+  for (const btn of document.querySelectorAll("#scenario-tabs .tab")) {
+    btn.addEventListener("click", (event) => {
+      const viaKeyboard = event.detail === 0;
+      selectScenario(btn.dataset.scenario, { viaKeyboard });
     });
   }
 
-  for (const btn of document.querySelectorAll(".switch-btn")) {
-    btn.addEventListener("click", () => {
+  /* Instant keyboard shortcuts 1-4 (zero animation on keyboard actions) */
+  document.addEventListener("keydown", (event) => {
+    const tag = (event.target && event.target.tagName) || "";
+    if (tag === "TEXTAREA" || tag === "INPUT" || event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    const idx = Number(event.key) - 1;
+    if (idx >= 0 && idx < SCENARIO_ORDER.length) {
+      selectScenario(SCENARIO_ORDER[idx], { viaKeyboard: true });
+    }
+  });
+
+  const viewSwitch = document.getElementById("view-switch");
+  for (const btn of viewSwitch.querySelectorAll(".switch-btn")) {
+    btn.addEventListener("click", (event) => {
+      const viaKeyboard = event.detail === 0;
       activeView = btn.dataset.view;
-      for (const other of document.querySelectorAll(".switch-btn")) {
+      viewSwitch.dataset.active = activeView;
+      for (const other of viewSwitch.querySelectorAll(".switch-btn")) {
         other.classList.toggle("active", other === btn);
       }
-      renderActiveScenario();
+      renderActiveScenario({ animate: !viaKeyboard });
     });
   }
 
-  document.getElementById("followup-toggle").addEventListener("click", () => {
+  document.getElementById("followup-toggle").addEventListener("click", (event) => {
+    const viaKeyboard = event.detail === 0;
     pr2Followup = !pr2Followup;
-    renderActiveScenario();
+    renderActiveScenario({ animate: !viaKeyboard });
+    if (pr2Followup) {
+      showToast("Updated comment #7772193459 in place (count = 1, 0 duplicates)", "green");
+    } else {
+      showToast("Reset PR #2 to initial commit c38a8d2", "amber");
+    }
   });
 
   for (const btn of document.querySelectorAll(".filter-btn")) {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (event) => {
+      const viaKeyboard = event.detail === 0;
       for (const other of document.querySelectorAll(".filter-btn")) {
         other.classList.toggle("active", other === btn);
       }
-      renderTaxonomy(btn.dataset.filter);
+      renderTaxonomy(btn.dataset.filter, !viaKeyboard);
     });
   }
 
   for (const btn of document.querySelectorAll("[data-copy-target]")) {
     btn.addEventListener("click", () => {
       const target = document.getElementById(btn.dataset.copyTarget);
-      if (target) copyText(target.textContent.trim(), btn);
+      if (target) copyText(target.textContent.trim(), btn, "Copied to clipboard");
     });
   }
 
@@ -574,6 +777,7 @@ function wireEvents() {
   });
 
   document.getElementById("render-custom-btn").addEventListener("click", runCustomValidation);
+  window.addEventListener("resize", () => syncTabClip(true));
 }
 
 function runCustomValidation() {
@@ -595,21 +799,27 @@ function runCustomValidation() {
     pill.className = `check-pill check-${check.conclusion}`;
     pill.textContent = `Check run: ${check.conclusion} (${check.title})`;
     renderReceiptInto(out, valid);
+    showToast("Schema check passed (seam/v1)", "green");
   } catch (err) {
     msg.className = "validation-msg validation-err";
     msg.textContent = `Rejected: ${err.message}`;
     pill.className = "check-pill check-failure";
     pill.textContent = "Validation failed";
+    showToast(`Invalid receipt: ${err.message}`, "red");
   }
 }
 
 async function init() {
-  renderTaxonomy("all");
+  buildTabOverlay();
+  renderTaxonomy("all", false);
   wireEvents();
+  initTooltips();
+  syncTabClip(true);
   try {
     const resp = await fetch("receipts.json");
     receipts = await resp.json();
-    renderActiveScenario();
+    renderActiveScenario({ animate: false });
+    syncTabClip(true);
   } catch {
     document.getElementById("receipt-rendered").textContent =
       "Unable to load receipts.json. Serve site/ over HTTP or open the deployed GitHub Pages URL.";

@@ -9,7 +9,7 @@
   <meta property="og:description" content="Shrunk counterexamples, branch coverage, and honest UNVERIFIABLE reasons posted directly on your Python refactor PRs.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://versa03.github.io/seam/">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Cpath d='M9 8v16M23 8v16M9 12h14M9 16h14M9 20h14' stroke='%23f59e0b' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090b10'/%3E%3Cpath d='M9 8v16M23 8v16M9 12h14M9 16h14M9 20h14' stroke='%23f59e0b' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -20,7 +20,7 @@
     <div class="container topbar-inner">
       <a class="brand" href="#top" aria-label="Seam home">
         <svg class="brand-mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="7" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+          <rect width="32" height="32" rx="7" fill="#11151d" stroke="#262f3f" stroke-width="1.5"/>
           <path d="M9 8v16M23 8v16M9 12h14M9 16h14M9 20h14" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/>
         </svg>
         <span class="brand-name">seam</span>
@@ -39,46 +39,54 @@
 
   <main id="top">
     <section class="hero">
+      <div class="hero-grid" aria-hidden="true"></div>
       <div class="container hero-inner">
         <div class="hero-copy">
           <p class="eyebrow">Python 3.11+ · MIT · Differential fuzzing for refactor PRs</p>
           <h1>Receipts for &ldquo;no behavior change&rdquo; refactors.</h1>
           <p class="lead">
-            Coding agents send clean refactor PRs whose tests stay green while subtle edge cases shift.
-            Seam pairs each changed Python function across git refs, runs old and new versions side by side on generated inputs,
-            and posts a sticky receipt on the pull request.
+            Coding agents send clean refactor PRs whose tests stay green while edge cases shift.
+            Seam pairs each changed Python function across git refs, executes old and new versions side by side on generated inputs,
+            and posts a single sticky receipt on the pull request.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#playground">Explore live receipts</a>
-            <a class="btn btn-outline" href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">View live PR #1</a>
+            <a class="btn btn-outline" href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">Open live PR #1</a>
           </div>
           <div class="install-bar" role="group" aria-label="Install command">
+            <span class="install-prompt" aria-hidden="true">$</span>
             <code id="install-cmd">pip install "git+https://github.com/Versa03/seam.git"</code>
-            <button class="copy-btn" type="button" data-copy-target="install-cmd">Copy</button>
+            <button class="copy-btn" type="button" data-copy-target="install-cmd" aria-label="Copy install command">
+              <span class="copy-state copy-idle">Copy</span>
+              <span class="copy-state copy-done" aria-hidden="true">Copied</span>
+            </button>
           </div>
         </div>
 
         <aside class="hero-verdicts" aria-label="Three verdicts">
-          <div class="verdict-card verdict-div">
+          <div class="verdict-card verdict-div" data-tip="Fails check run when fail_on_divergence = true">
             <div class="verdict-head">
               <span class="dot dot-red" aria-hidden="true"></span>
               <span class="verdict-title">DIVERGENCE</span>
+              <span class="verdict-code">exit 1</span>
             </div>
             <p>Shrunk counterexample, old and new observations, a local <code>seam repro</code> command, and a copy-pasteable <code>pytest</code> snippet.</p>
           </div>
-          <div class="verdict-card verdict-clean">
+          <div class="verdict-card verdict-clean" data-tip="Requires at least 100 valid non-rejected inputs">
             <div class="verdict-head">
               <span class="dot dot-green" aria-hidden="true"></span>
               <span class="verdict-title">NO DIVERGENCE FOUND</span>
+              <span class="verdict-code">exit 0</span>
             </div>
-            <p>Exact input count, old vs new branch coverage, and unreached branches. Never overclaims with forbidden language.</p>
+            <p>Exact input count, old vs new branch coverage, and unreached branches. Honest scope with zero overclaiming.</p>
           </div>
-          <div class="verdict-card verdict-unv">
+          <div class="verdict-card verdict-unv" data-tip="Concludes neutral so reviewers know what to read by hand">
             <div class="verdict-head">
               <span class="dot dot-muted" aria-hidden="true"></span>
               <span class="verdict-title">UNVERIFIABLE</span>
+              <span class="verdict-code">11 codes</span>
             </div>
-            <p>Explicit reason code (11 total) such as <code>io_static</code>, <code>nondeterministic</code>, or <code>needs_receiver</code> so reviewers know where to look.</p>
+            <p>Explicit reason code such as <code>io_static</code>, <code>nondeterministic</code>, or <code>needs_receiver</code> so reviewers know where to focus.</p>
           </div>
         </aside>
       </div>
@@ -92,27 +100,30 @@
             <h2>Live pull-request receipts from <code>Versa03/seam</code></h2>
           </div>
           <p class="section-note">
-            Every scenario below renders from schema-checked <code>seam/v1</code> JSON produced by Seam, linked to the matching live PR.
+            Rendered from schema-checked <code>seam/v1</code> JSON produced by Seam. Use pointer clicks or keys <kbd>1</kbd>-<kbd>4</kbd>.
           </p>
         </div>
 
-        <div class="scenario-tabs" role="tablist" aria-label="Demo pull request scenarios">
-          <button class="tab active" type="button" role="tab" aria-selected="true" data-scenario="pr1">
-            <span class="dot dot-red" aria-hidden="true"></span>
-            PR #1 · DIVERGENCE
-          </button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr2">
-            <span class="dot dot-green" aria-hidden="true"></span>
-            PR #2 · NO DIVERGENCE FOUND
-          </button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr3">
-            <span class="dot dot-muted" aria-hidden="true"></span>
-            PR #3 · UNVERIFIABLE
-          </button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="custom">
-            <span class="dot dot-amber" aria-hidden="true"></span>
-            Paste receipt.json
-          </button>
+        <div class="tabs-shell" id="scenario-tabs-shell">
+          <div class="scenario-tabs" id="scenario-tabs" role="tablist" aria-label="Demo pull request scenarios">
+            <button class="tab active" type="button" role="tab" aria-selected="true" data-scenario="pr1">
+              <span class="dot dot-red" aria-hidden="true"></span>
+              <span>PR #1 · DIVERGENCE</span>
+            </button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr2">
+              <span class="dot dot-green" aria-hidden="true"></span>
+              <span>PR #2 · NO DIVERGENCE FOUND</span>
+            </button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="pr3">
+              <span class="dot dot-muted" aria-hidden="true"></span>
+              <span>PR #3 · UNVERIFIABLE</span>
+            </button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-scenario="custom">
+              <span class="dot dot-amber" aria-hidden="true"></span>
+              <span>Paste receipt.json</span>
+            </button>
+          </div>
+          <div class="scenario-tabs-overlay" id="scenario-tabs-overlay" aria-hidden="true"></div>
         </div>
 
         <div class="workbench" id="workbench-presets">
@@ -126,7 +137,7 @@
                 </div>
                 <h3 class="pr-title" id="pr-title">refactor: replace regex in camelize with split</h3>
               </div>
-              <a class="pr-link" id="pr-link" href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">Open on GitHub &rarr;</a>
+              <a class="pr-link" id="pr-link" href="https://github.com/Versa03/seam/pull/1" target="_blank" rel="noopener noreferrer">Open PR &rarr;</a>
             </div>
 
             <div class="pr-status-strip">
@@ -137,7 +148,7 @@
             <div class="followup-banner hidden" id="followup-banner">
               <div>
                 <strong>Sticky comment in-place update</strong>
-                <p id="followup-desc">Push a second commit refactoring <code>ordinalize</code> and watch comment <code>#7772193459</code> update in place with zero duplicates.</p>
+                <p id="followup-desc">Push a follow-up commit refactoring <code>ordinalize</code> and watch comment <code>#7772193459</code> update in place with zero duplicates.</p>
               </div>
               <button class="btn btn-sm btn-primary" type="button" id="followup-toggle">Simulate follow-up push</button>
             </div>
@@ -145,7 +156,7 @@
             <div class="code-frame">
               <div class="code-frame-head">
                 <span id="diff-filename">demo/sample_pkg/textkit.py</span>
-                <span class="mono-dim" id="diff-sha">62b9751 &rarr; 18f0753</span>
+                <span class="mono-dim tabular" id="diff-sha">62b9751 -&gt; 18f0753</span>
               </div>
               <pre class="diff-code" id="pr-diff"></pre>
             </div>
@@ -161,21 +172,24 @@
                   <div class="bot-line">
                     <strong>github-actions</strong>
                     <span class="bot-pill">bot</span>
-                    <span class="mono-dim" id="comment-meta">comment #7772196824 · sticky &lt;!-- seam:v1 --&gt;</span>
+                    <span class="mono-dim tabular" id="comment-meta">comment #7772196824 · sticky &lt;!-- seam:v1 --&gt;</span>
                   </div>
                   <div class="check-line">
                     <span class="check-pill" id="check-pill">Seam Behavior Receipt: failure (1 divergence found)</span>
                   </div>
                 </div>
               </div>
-              <div class="view-switch" role="group" aria-label="Receipt format">
+              <div class="view-switch" id="view-switch" role="group" aria-label="Receipt format">
+                <span class="view-switch-thumb" id="view-switch-thumb" aria-hidden="true"></span>
                 <button class="switch-btn active" type="button" data-view="rendered">Receipt</button>
                 <button class="switch-btn" type="button" data-view="json">JSON</button>
               </div>
             </div>
 
-            <div id="receipt-rendered" class="receipt-body"></div>
-            <pre id="receipt-json" class="json-view hidden"></pre>
+            <div class="receipt-stage" id="receipt-stage">
+              <div id="receipt-rendered" class="receipt-body"></div>
+              <pre id="receipt-json" class="json-view hidden"></pre>
+            </div>
           </div>
         </div>
 
@@ -290,32 +304,32 @@
 
         <div class="metrics-grid">
           <div class="metric-card">
-            <div class="metric-val">1,153</div>
+            <div class="metric-val tabular">1,153</div>
             <div class="metric-label">Tests passing</div>
             <p>Green on both Linux (<code>ubuntu-latest</code>) and Windows (<code>windows-latest</code>) CI with Python 3.11.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val">111 / 111</div>
+            <div class="metric-val tabular">111 / 111</div>
             <div class="metric-label">Fixtures match</div>
             <p>Synthetic pairs covering divergences, floats, NaNs, exceptions, generators, mutation, purity, and timeouts.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val">165 / 165</div>
+            <div class="metric-val tabular">165 / 165</div>
             <div class="metric-label">Distinguishable mutants caught</div>
             <p>All 165 oracle-distinguishable mutants out of 178 reported <code>DIVERGENCE</code> at the 500-example default budget.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val">30 / 30</div>
+            <div class="metric-val tabular">30 / 30</div>
             <div class="metric-label">Strategy synthesis valid</div>
             <p>100% valid strategies on 30 unannotated functions via Fireworks router, <code>4.50 s</code> p50 latency.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val">43-58 s</div>
+            <div class="metric-val tabular">43-58 s</div>
             <div class="metric-label">Live PR receipt turnaround</div>
             <p>Two-workflow GitHub Action posts sticky receipts under 1 minute and updates in place on follow-up pushes.</p>
           </div>
           <div class="metric-card">
-            <div class="metric-val">0 / 0</div>
+            <div class="metric-val tabular">0 / 0</div>
             <div class="metric-label">Banned words &amp; orphan workers</div>
             <p>Enforced by <code>test_wording.py</code> and hard-kill watchdog tests; same-seed receipts are byte-identical.</p>
           </div>
@@ -336,7 +350,10 @@
           <div class="code-frame">
             <div class="code-frame-head">
               <span>Local CLI</span>
-              <button class="copy-btn" type="button" data-copy-target="qs-cli">Copy</button>
+              <button class="copy-btn" type="button" data-copy-target="qs-cli">
+                <span class="copy-state copy-idle">Copy</span>
+                <span class="copy-state copy-done" aria-hidden="true">Copied</span>
+              </button>
             </div>
             <pre class="code-block"><code id="qs-cli">pip install "git+https://github.com/Versa03/seam.git"
 
@@ -350,7 +367,10 @@ seam repro --receipt receipt.json --fn path/to/mod.py::func</code></pre>
           <div class="code-frame">
             <div class="code-frame-head">
               <span>seam.toml</span>
-              <button class="copy-btn" type="button" data-copy-target="qs-toml">Copy</button>
+              <button class="copy-btn" type="button" data-copy-target="qs-toml">
+                <span class="copy-state copy-idle">Copy</span>
+                <span class="copy-state copy-done" aria-hidden="true">Copied</span>
+              </button>
             </div>
             <pre class="code-block"><code id="qs-toml">max_examples = 500
 time_budget_s = 20.0
@@ -385,6 +405,9 @@ x = "st.integers(min_value=0, max_value=100)"</code></pre>
       </p>
     </div>
   </footer>
+
+  <div class="tooltip" id="floating-tooltip" role="tooltip" hidden></div>
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="app.js"></script>
 </body>
