@@ -44,6 +44,7 @@ from seam_diff.model import (
 from seam_diff.receipt import (
     MARKER,
     ReceiptValidationError,
+    _validate_encoded,
     from_json,
     pytest_snippet,
     receipt_from_dict,
@@ -2541,3 +2542,891 @@ def test_markdown_resources_escape_param_and_note() -> None:
     assert "items&lt;/summary&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in block
     assert "Note: see &#91;x&#93;(https&#58;//evil.example)" in block
     assert "https://evil.example" not in block
+
+
+def _make_phase36_profile(*, opcode_regression: bool = False) -> ResourceProfile:
+    probe = ScalingProbe(
+        param="items",
+        sizes=(64, 256, 1024),
+        points=(
+            ScalingPoint(
+                size=64,
+                old_peak_mem_bytes=4096,
+                new_peak_mem_bytes=8192,
+                old_cpu_us=100.04,
+                new_cpu_us=200.06,
+                old_opcodes=100,
+                new_opcodes=200,
+            ),
+            ScalingPoint(
+                size=256,
+                old_peak_mem_bytes=16384,
+                new_peak_mem_bytes=32768,
+                old_cpu_us=400.02,
+                new_cpu_us=801.54,
+                old_opcodes=400,
+                new_opcodes=1600,
+            ),
+            ScalingPoint(
+                size=1024,
+                old_peak_mem_bytes=65536,
+                new_peak_mem_bytes=131072,
+                old_cpu_us=1600.01,
+                new_cpu_us=3205.5,
+                old_opcodes=1600,
+                new_opcodes=6400,
+            ),
+        ),
+        old_cpu_growth=1.5,
+        new_cpu_growth=4.0,
+        old_mem_growth=1.2,
+        new_mem_growth=2.0,
+        scaling_regression=False,
+        old_opcode_growth=1.0,
+        new_opcode_growth=4.0,
+        old_class="O(n)",
+        new_class="O(n^2)",
+        old_r_squared=0.9991,
+        new_r_squared=0.9982,
+        fit_metric="opcodes",
+    )
+    return ResourceProfile(
+        samples_profiled=5,
+        old_peak_mem_bytes=1_048_576,
+        new_peak_mem_bytes=2_097_152,
+        mem_ratio=2.0,
+        mem_regression=False,
+        old_cpu_median_us=1234.56,
+        new_cpu_median_us=5678.94,
+        cpu_ratio=4.6,
+        cpu_regression=False,
+        old_cpu_iqr_us=100.24,
+        new_cpu_iqr_us=200.76,
+        old_opcodes=1000,
+        new_opcodes=5000,
+        opcode_ratio=5.0,
+        opcode_regression=opcode_regression,
+        scaling=probe,
+        note="opcode profile",
+    )
+
+
+def _phase36_receipt_data(*, opcode_regression: bool = False) -> dict[str, Any]:
+    result = make_no_div_result(
+        "textkit/perf.py::work",
+        resources=_make_phase36_profile(opcode_regression=opcode_regression),
+    )
+    return to_dict(make_receipt([result]))
+
+
+def test_phase36_resources_serializes_opcodes_and_fit() -> None:
+    receipt = make_receipt(
+        [make_no_div_result("textkit/perf.py::work", resources=_make_phase36_profile())]
+    )
+    data = to_dict(receipt)
+    res = data["results"][0]["resources"]
+    assert res["old_opcodes"] == 1000
+    assert res["new_opcodes"] == 5000
+    assert res["opcode_ratio"] == 5.0
+    assert res["opcode_regression"] is False
+    scaling = res["scaling"]
+    assert scaling["old_opcode_growth"] == 1.0
+    assert scaling["new_opcode_growth"] == 4.0
+    assert scaling["old_class"] == "O(n)"
+    assert scaling["new_class"] == "O(n^2)"
+    assert scaling["old_r_squared"] == 0.9991
+    assert scaling["new_r_squared"] == 0.9982
+    assert scaling["fit_metric"] == "opcodes"
+    assert [p["old_opcodes"] for p in scaling["points"]] == [100, 400, 1600]
+    assert [p["new_opcodes"] for p in scaling["points"]] == [200, 1600, 6400]
+    assert validate_receipt_dict(data) == data
+    assert validate_receipt_json(to_json(receipt)) == data
+
+    rebuilt = receipt_from_dict(data)
+    rt = rebuilt.results[0].resources
+    assert rt is not None
+    assert rt.scaling is not None
+    assert rt.old_opcodes == 1000
+    assert rt.new_opcodes == 5000
+    assert rt.opcode_ratio == 5.0
+    assert rt.opcode_regression is False
+    assert rt.scaling.old_opcode_growth == 1.0
+    assert rt.scaling.new_opcode_growth == 4.0
+    assert rt.scaling.old_class == "O(n)"
+    assert rt.scaling.new_class == "O(n^2)"
+    assert rt.scaling.old_r_squared == 0.9991
+    assert rt.scaling.new_r_squared == 0.9982
+    assert rt.scaling.fit_metric == "opcodes"
+    assert rt.scaling.points[2].old_opcodes == 1600
+    assert rt.scaling.points[2].new_opcodes == 6400
+    assert to_markdown(rebuilt) == to_markdown(receipt)
+    assert to_json(rebuilt) == to_json(receipt)
+
+
+def test_phase36_markdown_renders_opcodes_class_and_advisory() -> None:
+    clean = make_receipt(
+        [make_no_div_result("textkit/perf.py::work", resources=_make_phase36_profile())]
+    )
+    md = to_markdown(clean)
+    assert "Deterministic opcodes: 1,000 → 5,000 (5x)" in md
+    assert "opcode growth 1x → 4x" in md
+    assert "class O(n) → O(n^2) (opcodes, R^2=0.999→0.998)" in md
+    assert "⚠️ **Resource regression advisory:**" not in md
+    assert to_markdown(receipt_from_dict(to_dict(clean))) == md
+
+    regressed = make_receipt(
+        [
+            make_no_div_result(
+                "textkit/perf.py::work",
+                resources=_make_phase36_profile(opcode_regression=True),
+            )
+        ]
+    )
+    md2 = to_markdown(regressed)
+    assert (
+        "⚠️ **Resource regression advisory:** deterministic opcodes regressed relative to base"
+    ) in md2
+    row = next(
+        line for line in md2.splitlines() if line.startswith("| `textkit/perf.py::work`")
+    )
+    assert "🟢 NO DIVERGENCE FOUND (⚠️ resource) |" in row
+    assert to_markdown(receipt_from_dict(to_dict(regressed))) == md2
+
+
+def test_pre_36_receipt_without_opcode_or_fit_keys_validates_and_renders() -> None:
+    receipt = make_receipt(
+        [make_no_div_result("textkit/perf.py::work", resources=_make_profile())]
+    )
+    data = to_dict(receipt)
+    res = data["results"][0]["resources"]
+    for key in ("old_opcodes", "new_opcodes", "opcode_ratio", "opcode_regression"):
+        res.pop(key)
+    scaling = res["scaling"]
+    for key in (
+        "old_opcode_growth",
+        "new_opcode_growth",
+        "old_class",
+        "new_class",
+        "old_r_squared",
+        "new_r_squared",
+        "fit_metric",
+    ):
+        scaling.pop(key)
+    for point in scaling["points"]:
+        point.pop("old_opcodes")
+        point.pop("new_opcodes")
+    assert "old_opcodes" not in res
+    assert "old_opcode_growth" not in scaling
+    assert "old_opcodes" not in scaling["points"][0]
+    assert validate_receipt_dict(data) == data
+
+    rebuilt = receipt_from_dict(data)
+    rt = rebuilt.results[0].resources
+    assert rt is not None
+    assert rt.scaling is not None
+    assert rt.old_opcodes is None
+    assert rt.new_opcodes is None
+    assert rt.opcode_ratio is None
+    assert rt.opcode_regression is False
+    assert rt.scaling.old_opcode_growth is None
+    assert rt.scaling.new_opcode_growth is None
+    assert rt.scaling.old_class is None
+    assert rt.scaling.new_class is None
+    assert rt.scaling.old_r_squared is None
+    assert rt.scaling.new_r_squared is None
+    assert rt.scaling.fit_metric is None
+    assert all(
+        p.old_opcodes is None and p.new_opcodes is None for p in rt.scaling.points
+    )
+    md = to_markdown(rebuilt)
+    assert md == to_markdown(receipt)
+    assert "Deterministic opcodes" not in md
+    assert "opcode growth" not in md
+    assert "class O(" not in md
+
+
+def test_validate_receipt_dict_rejects_bad_phase36_resource_fields() -> None:
+    data = _phase36_receipt_data()
+
+    def expect_invalid(mutate: Any) -> None:
+        bad = copy.deepcopy(data)
+        mutate(bad["results"][0]["resources"])
+        with pytest.raises(ReceiptValidationError):
+            validate_receipt_dict(bad)
+
+    def scaling_mut(mutate: Any) -> None:
+        expect_invalid(lambda res: mutate(res["scaling"]))
+
+    def point_mut(mutate: Any) -> None:
+        scaling_mut(lambda s: mutate(s["points"][0]))
+
+    for key in ("old_class", "new_class"):
+        for value in ("O(n!)", "linear", "", "O(1) ", 5, True, []):
+            scaling_mut(lambda s, k=key, v=value: s.update({k: v}))
+    for key in ("old_r_squared", "new_r_squared"):
+        for value in (-0.01, 1.01, float("nan"), float("inf"), "0.5", True, []):
+            scaling_mut(lambda s, k=key, v=value: s.update({k: v}))
+    for key in ("old_opcode_growth", "new_opcode_growth"):
+        for value in (-0.1, float("nan"), float("inf"), "1.0", True):
+            scaling_mut(lambda s, k=key, v=value: s.update({k: v}))
+    for value in ("memory", "opcode", "cpu", "", 1, True, []):
+        scaling_mut(lambda s, v=value: s.update({"fit_metric": v}))
+    for key in ("old_opcodes", "new_opcodes"):
+        for value in (True, False, -1, 1.5, "100", 10**12 + 1):
+            expect_invalid(lambda res, k=key, v=value: res.update({k: v}))
+            point_mut(lambda p, k=key, v=value: p.update({k: v}))
+    for value in (-1, float("nan"), float("inf"), "5", True):
+        expect_invalid(lambda res, v=value: res.update({"opcode_ratio": v}))
+    for value in (1, 0, "true", "false", [], 0.5):
+        expect_invalid(lambda res, v=value: res.update({"opcode_regression": v}))
+
+    expect_invalid(lambda res: res.update({"opcodes": 1}))
+    scaling_mut(lambda s: s.update({"old_complexity": "O(n)"}))
+    point_mut(lambda p: p.update({"opcodes": 1}))
+
+    ok = copy.deepcopy(data)
+    res = ok["results"][0]["resources"]
+    res["old_opcodes"] = 0
+    res["new_opcodes"] = 10**12
+    res["opcode_ratio"] = 0
+    res["opcode_regression"] = True
+    scaling = res["scaling"]
+    scaling["old_opcode_growth"] = 0
+    scaling["new_opcode_growth"] = 0
+    scaling["old_r_squared"] = 0.0
+    scaling["new_r_squared"] = 1.0
+    scaling["fit_metric"] = "cpu_us"
+    scaling["points"][0]["old_opcodes"] = 0
+    scaling["points"][0]["new_opcodes"] = 10**12
+    assert validate_receipt_dict(ok) == ok
+
+    for cls in ("O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n^2)", "O(n^3+)"):
+        valid = copy.deepcopy(data)
+        valid["results"][0]["resources"]["scaling"]["old_class"] = cls
+        valid["results"][0]["resources"]["scaling"]["new_class"] = cls
+        assert validate_receipt_dict(valid) == valid
+
+
+RICH_ACCEPTED_ENCODINGS = [
+    encode(Decimal("1.5")),
+    encode(Decimal("NaN")),
+    encode(Decimal("sNaN")),
+    encode(Decimal("-0")),
+    encode(Fraction(1, 2)),
+    encode(datetime.date(2024, 1, 2)),
+    encode(datetime.time(12, 30)),
+    encode(datetime.time(12, 30, tzinfo=datetime.timezone.utc)),
+    encode(
+        datetime.time(
+            12,
+            30,
+            tzinfo=datetime.timezone(datetime.timedelta(hours=2), "X"),
+            fold=1,
+        )
+    ),
+    encode(datetime.datetime(2024, 1, 2, 3, 4, 5)),
+    encode(datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)),
+    encode(
+        datetime.datetime(
+            2024,
+            1,
+            2,
+            3,
+            4,
+            5,
+            tzinfo=datetime.timezone(datetime.timedelta(hours=-5), "EST"),
+            fold=1,
+        )
+    ),
+    encode(datetime.timedelta(days=-1, seconds=2, microseconds=3)),
+    encode(bytearray(b"ab")),
+    encode(range(1, 10, 2)),
+    encode(slice(1, 10, 2)),
+    encode(slice(None, 5, None)),
+    encode(uuid.UUID("12345678-1234-5678-1234-567812345678")),
+    encode(ipaddress.IPv4Address("192.0.2.1")),
+    encode(ipaddress.IPv6Address("2001:db8::1")),
+    encode(ipaddress.IPv4Network("192.0.2.0/24")),
+    encode(ipaddress.IPv6Network("2001:db8::/32")),
+    encode(ipaddress.IPv4Interface("192.0.2.1/24")),
+    encode(ipaddress.IPv6Interface("2001:db8::1/32")),
+    encode(re.compile("a+")),
+    encode(re.compile(b"\x00+")),
+    encode(PurePosixPath("a/b")),
+    encode(PureWindowsPath("a/b")),
+]
+
+
+@pytest.mark.parametrize(
+    "encoded", RICH_ACCEPTED_ENCODINGS, ids=lambda value: value["t"]
+)
+def test_validate_encoded_accepts_rich_types(encoded: dict[str, Any]) -> None:
+    assert _validate_encoded(encoded) is None
+
+
+def test_validate_encoded_accepts_absent_encoding() -> None:
+    assert _validate_encoded(None) is None
+
+
+BAD_RICH_ENCODINGS = [
+    [],
+    "x",
+    1,
+    {},
+    {"t": "str", "v": "a", "extra": 1},
+    {"t": "str"},
+    {"t": "unknown", "v": "a"},
+    {"t": "str", "v": 1},
+    {"t": "str", "v": "x" * 100_001},
+    {"t": "bytes", "v": "zz"},
+    {"t": "bytes", "v": 5},
+    {"t": "bytes", "v": "0" * 100_001},
+    {"t": "bytearray", "v": "0"},
+    {"t": "bytearray", "v": "zz"},
+    {"t": "int", "v": 1.5},
+    {"t": "int", "v": "1"},
+    {"t": "float", "v": "not-a-float"},
+    {"t": "float", "v": "1.50"},
+    {"t": "bool", "v": 1},
+    {"t": "NoneType", "v": None, "extra": 1},
+    {"t": "NoneType", "v": 0},
+    {"t": "list", "v": "x"},
+    {"t": "tuple", "v": {}},
+    {"t": "dict", "v": "x"},
+    {"t": "dict", "v": [["not-a-pair"]]},
+    {"t": "set", "v": [{"t": "list", "v": []}]},
+    {"t": "dict", "v": [[{"t": "list", "v": []}, {"t": "int", "v": 1}]]},
+    {"t": "decimal", "v": "not-a-decimal"},
+    {"t": "decimal", "v": "01"},
+    {"t": "decimal", "v": 1},
+    {"t": "fraction", "n": 1, "d": 2, "extra": 1},
+    {"t": "fraction", "n": 1, "d": 0},
+    {"t": "fraction", "n": 2, "d": 4},
+    {"t": "fraction", "n": 1.5, "d": 2},
+    {"t": "fraction", "n": True, "d": 2},
+    {"t": "date", "v": "2024-13-01"},
+    {"t": "date", "v": "2024-01-02T00:00:00"},
+    {"t": "date", "v": 20240102},
+    {"t": "time", "v": "25:00:00", "tz": None, "fold": 0},
+    {"t": "time", "v": "12:00:00+02:00", "tz": None, "fold": 0},
+    {"t": "time", "v": "12:00:00Z", "tz": None, "fold": 0},
+    {"t": "time", "v": "12:00:00", "tz": None, "fold": 2},
+    {"t": "time", "v": "12:00:00", "tz": {"utc": False}, "fold": 0},
+    {"t": "time", "v": "12:00:00", "tz": {"d": 0, "s": 0, "us": 10**9, "name": None}, "fold": 0},
+    {"t": "time", "v": "12:00:00", "tz": None, "fold": 0, "extra": 1},
+    {"t": "time", "v": 12, "tz": None, "fold": 0},
+    {"t": "datetime", "v": "2024-01-02", "tz": None, "fold": 0},
+    {"t": "datetime", "v": "2024-01-02T03:04:05+02:00", "tz": None, "fold": 0},
+    {"t": "datetime", "v": "2024-01-02T03:04:05Z", "tz": None, "fold": 0},
+    {"t": "datetime", "v": "not-a-datetime", "tz": None, "fold": 0},
+    {"t": "datetime", "v": "2024-01-02T03:04:05", "tz": {"utc": 1}, "fold": 0},
+    {"t": "datetime", "v": 1, "tz": None, "fold": 0},
+    {"t": "timedelta", "d": 1, "s": 2, "us": 3, "extra": 1},
+    {"t": "timedelta", "d": 0, "s": 0, "us": 2_000_000},
+    {"t": "timedelta", "d": 0, "s": 86400, "us": 0},
+    {"t": "timedelta", "d": 1.5, "s": 0, "us": 0},
+    {"t": "range", "start": 1, "stop": 10, "step": 0},
+    {"t": "range", "start": "1", "stop": 10, "step": 2},
+    {"t": "range", "start": 1, "stop": 10},
+    {"t": "range", "start": 1.5, "stop": 10, "step": 2},
+    {"t": "slice", "v": "1,10"},
+    {"t": "slice", "start": {"t": "decimal", "v": "bad"}, "stop": {"t": "int", "v": 5}, "step": {"t": "NoneType", "v": None}},
+    {"t": "slice", "start": {"t": "int", "v": 1}, "stop": {"t": "int", "v": 5}},
+    {"t": "uuid", "v": "not-a-uuid"},
+    {"t": "uuid", "v": "ABCDEF01-2345-6789-ABCD-EF0123456789"},
+    {"t": "uuid", "v": 5},
+    {"t": "ipv4_address", "v": "999.0.0.1"},
+    {"t": "ipv4_address", "v": 5},
+    {"t": "ipv6_address", "v": "not-an-ip"},
+    {"t": "ipv6_address", "v": "2001:0db8::1"},
+    {"t": "ipv4_network", "v": "192.0.2.1"},
+    {"t": "ipv6_network", "v": "not-a-network"},
+    {"t": "ipv4_interface", "v": "192.0.2.1/255.255.255.0"},
+    {"t": "ipv6_interface", "v": "not-an-interface"},
+    {"t": "regex", "p": "a+", "pt": "str", "f": "not-an-int"},
+    {"t": "regex", "p": "a+", "pt": "str", "f": -1},
+    {"t": "regex", "p": "a+", "pt": "bytes", "f": 0},
+    {"t": "regex", "p": "zz", "pt": "bytes", "f": 0},
+    {"t": "regex", "p": "[", "pt": "str", "f": 0},
+    {"t": "regex", "p": "a+", "pt": "str", "f": 0, "extra": 1},
+    {"t": "regex", "p": 5, "pt": "str", "f": 0},
+    {"t": "pure_posix_path", "v": "a//b"},
+    {"t": "pure_windows_path", "v": "a//b"},
+    {"t": "pure_posix_path", "v": 5},
+    {"t": "pure_windows_path", "v": 5},
+    {"t": "date", "v": "2024-01-02", "extra": 1},
+]
+
+
+@pytest.mark.parametrize(
+    "bad", BAD_RICH_ENCODINGS, ids=range(len(BAD_RICH_ENCODINGS))
+)
+def test_validate_encoded_rejects_bad_rich_values(bad: Any) -> None:
+    with pytest.raises(ReceiptValidationError):
+        _validate_encoded(bad)
+
+
+def test_validate_encoded_nesting_boundary() -> None:
+    accepted: dict[str, Any] = {"t": "str", "v": "leaf"}
+    for _ in range(32):
+        accepted = {"t": "list", "v": [accepted]}
+    assert _validate_encoded(accepted) is None
+
+    rejected: dict[str, Any] = {"t": "str", "v": "leaf"}
+    for _ in range(33):
+        rejected = {"t": "list", "v": [rejected]}
+    with pytest.raises(ReceiptValidationError):
+        _validate_encoded(rejected)
+
+
+def test_validate_receipt_dict_rejects_malformed_args_encoded() -> None:
+    bad = to_dict(full_receipt())
+    index = _result_index(bad, verdict="DIVERGENCE")
+    encoded = bad["results"][index]["divergence"]["args_encoded"]
+    encoded["v"][0][0] = {"t": "decimal", "v": "not-a-decimal"}
+    _expect_invalid(bad)
+
+
+def _rich_snippet_result(
+    *,
+    old_repr: str | None,
+    new_repr: str | None,
+    args_repr: tuple[str, ...] = (),
+    field: str = "value",
+    qualname: str = "f",
+    old_mutated: str | None = None,
+    new_mutated: str | None = None,
+) -> FunctionResult:
+    return make_divergence_result(
+        f"oldpkg/mod.py::{qualname}",
+        path="oldpkg/mod.py",
+        qualname=qualname,
+        args_repr=args_repr,
+        field=field,
+        old=obs_return(old_repr, mutated_repr=old_mutated),
+        new=obs_return(new_repr, mutated_repr=new_mutated),
+    )
+
+
+def _assert_rich_snippet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    old_src: str,
+    new_src: str,
+    old_repr: str | None,
+    new_repr: str | None,
+    args_repr: tuple[str, ...] = (),
+    field: str = "value",
+    qualname: str = "f",
+    old_mutated: str | None = None,
+    new_mutated: str | None = None,
+    contains: tuple[str, ...] = (),
+) -> str:
+    result = _rich_snippet_result(
+        old_repr=old_repr,
+        new_repr=new_repr,
+        args_repr=args_repr,
+        field=field,
+        qualname=qualname,
+        old_mutated=old_mutated,
+        new_mutated=new_mutated,
+    )
+    snippet = pytest_snippet(result)
+    assert snippet is not None
+    for text in contains:
+        assert text in snippet
+    _assert_snippet_switches(tmp_path, monkeypatch, snippet, old_src, new_src)
+    return snippet
+
+
+def test_phase36_snippet_decimal_cases_pass_old_and_fail_new(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = "from decimal import Decimal\n\ndef f():\n    return Decimal({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format("1.5"),
+        new_src=src.format("2.5"),
+        old_repr="Decimal('1.5')",
+        new_repr="Decimal('2.5')",
+        contains=(
+            "from decimal import Decimal",
+            "assert _seam_result == Decimal('1.5')",
+        ),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format("NaN"),
+        new_src=src.format("1"),
+        old_repr="Decimal('NaN')",
+        new_repr="Decimal('1')",
+        contains=("is_nan()",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format("sNaN"),
+        new_src=src.format("1"),
+        old_repr="Decimal('sNaN')",
+        new_repr="Decimal('1')",
+        contains=("is_snan()",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format("-0"),
+        new_src=src.format("0"),
+        old_repr="Decimal('-0')",
+        new_repr="Decimal('0')",
+        contains=("assert _seam_result.is_signed()",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format("1"),
+        new_src="def f():\n    return 1\n",
+        old_repr="Decimal('1')",
+        new_repr="1",
+        contains=("assert type(_seam_result) is Decimal",),
+    )
+
+
+def test_phase36_snippet_fraction_cases_pass_old_and_fail_new(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = "from fractions import Fraction\n\ndef f():\n    return Fraction({}, {})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format(1, 2),
+        new_src=src.format(3, 4),
+        old_repr="Fraction(1, 2)",
+        new_repr="Fraction(3, 4)",
+        contains=(
+            "from fractions import Fraction",
+            "assert _seam_result == Fraction(1, 2)",
+        ),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=src.format(1, 2),
+        new_src="def f():\n    return 0.5\n",
+        old_repr="Fraction(1, 2)",
+        new_repr="0.5",
+        contains=("assert type(_seam_result) is Fraction",),
+    )
+
+
+def test_phase36_snippet_temporal_cases_pass_old_and_fail_new(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    date_src = "import datetime\n\ndef f():\n    return datetime.date({}, {}, {})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=date_src.format(2024, 1, 2),
+        new_src=date_src.format(2024, 1, 3),
+        old_repr="datetime.date(2024, 1, 2)",
+        new_repr="datetime.date(2024, 1, 3)",
+        contains=(
+            "import datetime",
+            "assert _seam_result == datetime.date(2024, 1, 2)",
+        ),
+    )
+    time_utc = (
+        "import datetime\n\ndef f():\n"
+        "    return datetime.time({}, {}, tzinfo=datetime.timezone.utc)\n"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=time_utc.format(12, 30),
+        new_src=time_utc.format(12, 31),
+        old_repr="datetime.time(12, 30, tzinfo=datetime.timezone.utc)",
+        new_repr="datetime.time(12, 31, tzinfo=datetime.timezone.utc)",
+        contains=("datetime.timezone.utc",),
+    )
+    time_fixed = (
+        "import datetime\n\ndef f():\n"
+        "    tz = datetime.timezone(datetime.timedelta(hours=2), 'X')\n"
+        "    return datetime.time({}, {}, tzinfo=tz, fold=1)\n"
+    )
+    fixed_tz_repr = (
+        "datetime.timezone(datetime.timedelta(seconds=7200), 'X')"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=time_fixed.format(12, 30),
+        new_src=time_fixed.format(12, 31),
+        old_repr=f"datetime.time(12, 30, tzinfo={fixed_tz_repr}, fold=1)",
+        new_repr=f"datetime.time(12, 31, tzinfo={fixed_tz_repr}, fold=1)",
+        contains=(fixed_tz_repr, "fold=1"),
+    )
+    dt_naive = (
+        "import datetime\n\ndef f():\n"
+        "    return datetime.datetime(2024, 1, 2, 3, 4, {})\n"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=dt_naive.format(5),
+        new_src=dt_naive.format(6),
+        old_repr="datetime.datetime(2024, 1, 2, 3, 4, 5)",
+        new_repr="datetime.datetime(2024, 1, 2, 3, 4, 6)",
+        contains=("datetime.datetime(2024, 1, 2, 3, 4, 5)",),
+    )
+    dt_utc = (
+        "import datetime\n\ndef f():\n"
+        "    return datetime.datetime(2024, 1, 2, 3, 4, {}, tzinfo=datetime.timezone.utc)\n"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=dt_utc.format(5),
+        new_src=dt_utc.format(6),
+        old_repr="datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)",
+        new_repr="datetime.datetime(2024, 1, 2, 3, 4, 6, tzinfo=datetime.timezone.utc)",
+        contains=("tzinfo=datetime.timezone.utc",),
+    )
+    dt_fixed_fold = (
+        "import datetime\n\ndef f():\n"
+        "    tz = datetime.timezone(datetime.timedelta(hours=-5), 'EST')\n"
+        "    return datetime.datetime(2024, 1, 2, 3, 4, {}, tzinfo=tz, fold=1)\n"
+    )
+    fixed_dt_tz_repr = (
+        "datetime.timezone(datetime.timedelta(days=-1, seconds=68400), 'EST')"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=dt_fixed_fold.format(5),
+        new_src=dt_fixed_fold.format(6),
+        old_repr=(
+            f"datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo={fixed_dt_tz_repr}, fold=1)"
+        ),
+        new_repr=(
+            f"datetime.datetime(2024, 1, 2, 3, 4, 6, tzinfo={fixed_dt_tz_repr}, fold=1)"
+        ),
+        contains=(fixed_dt_tz_repr, "'EST'", "fold=1"),
+    )
+    td = (
+        "import datetime\n\ndef f():\n"
+        "    return datetime.timedelta(days={}, seconds={}, microseconds={})\n"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=td.format(1, 2, 3),
+        new_src=td.format(1, 2, 4),
+        old_repr="datetime.timedelta(days=1, seconds=2, microseconds=3)",
+        new_repr="datetime.timedelta(days=1, seconds=2, microseconds=4)",
+        contains=("datetime.timedelta(days=1, seconds=2, microseconds=3)",),
+    )
+    td_neg = (
+        "import datetime\n\ndef f():\n"
+        "    return datetime.timedelta(days=-1, microseconds={})\n"
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=td_neg.format(5),
+        new_src=td_neg.format(6),
+        old_repr="datetime.timedelta(days=-1, microseconds=5)",
+        new_repr="datetime.timedelta(days=-1, microseconds=6)",
+        contains=("datetime.timedelta(days=-1, microseconds=5)",),
+    )
+
+
+def test_phase36_snippet_stdlib_cases_pass_old_and_fail_new(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uuid_src = "from uuid import UUID\n\ndef f():\n    return UUID({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=uuid_src.format("12345678-1234-5678-1234-567812345678"),
+        new_src=uuid_src.format("12345678-1234-5678-1234-567812345679"),
+        old_repr="UUID('12345678-1234-5678-1234-567812345678')",
+        new_repr="UUID('12345678-1234-5678-1234-567812345679')",
+        contains=(
+            "from uuid import UUID",
+            "assert _seam_result == UUID('12345678-1234-5678-1234-567812345678')",
+        ),
+    )
+    range_src = "def f():\n    return range({}, {}, {})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=range_src.format(1, 10, 2),
+        new_src=range_src.format(1, 12, 2),
+        old_repr="range(1, 10, 2)",
+        new_repr="range(1, 12, 2)",
+        contains=("assert _seam_result == range(1, 10, 2)",),
+    )
+    slice_src = "def f():\n    return slice({}, {}, {})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=slice_src.format(1, 10, 2),
+        new_src=slice_src.format(1, 10, 3),
+        old_repr="slice(1, 10, 2)",
+        new_repr="slice(1, 10, 3)",
+        contains=("assert _seam_result == slice(1, 10, 2)",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src="def f():\n    return slice(None, 5, None)\n",
+        new_src="def f():\n    return slice(0, 5, None)\n",
+        old_repr="slice(None, 5, None)",
+        new_repr="slice(0, 5, None)",
+        contains=("assert _seam_result == slice(None, 5, None)",),
+    )
+    ip_src = "from ipaddress import IPv4Address\n\ndef f():\n    return IPv4Address({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=ip_src.format("192.0.2.1"),
+        new_src=ip_src.format("192.0.2.2"),
+        old_repr="IPv4Address('192.0.2.1')",
+        new_repr="IPv4Address('192.0.2.2')",
+        contains=(
+            "from ipaddress import IPv4Address",
+            "assert _seam_result == IPv4Address('192.0.2.1')",
+        ),
+    )
+    flags = int(re.compile("a+").flags)
+    re_str_src = "import re\n\ndef f():\n    return re.compile({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=re_str_src.format("a+"),
+        new_src=re_str_src.format("a*"),
+        old_repr=f"re.compile('a+', {flags})",
+        new_repr=f"re.compile('a*', {flags})",
+        contains=("import re", "re.compile('a+',"),
+    )
+    re_bytes_src = "import re\n\ndef f():\n    return re.compile({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=re_bytes_src.format(b"\x00+"),
+        new_src=re_bytes_src.format(b"\x01+"),
+        old_repr="re.compile(b'\\x00+')",
+        new_repr="re.compile(b'\\x01+')",
+        contains=("import re", "re.compile(b'\\x00+')"),
+    )
+    posix_src = "from pathlib import PurePosixPath\n\ndef f():\n    return PurePosixPath({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=posix_src.format("a/b"),
+        new_src=posix_src.format("a/c"),
+        old_repr="PurePosixPath('a/b')",
+        new_repr="PurePosixPath('a/c')",
+        contains=(
+            "from pathlib import PurePosixPath",
+            "assert _seam_result == PurePosixPath('a/b')",
+        ),
+    )
+    win_src = "from pathlib import PureWindowsPath\n\ndef f():\n    return PureWindowsPath({!r})\n"
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src=win_src.format("a/b"),
+        new_src=win_src.format("a/c"),
+        old_repr="PureWindowsPath('a\\\\b')",
+        new_repr="PureWindowsPath('a\\\\c')",
+        contains=(
+            "from pathlib import PureWindowsPath",
+            "assert _seam_result == PureWindowsPath('a\\\\b')",
+        ),
+    )
+
+
+def test_phase36_snippet_bytearray_return_and_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src="def f():\n    return bytearray(b'ab')\n",
+        new_src="def f():\n    return bytearray(b'ac')\n",
+        old_repr="bytearray(b'ab')",
+        new_repr="bytearray(b'ac')",
+        contains=("assert _seam_result == bytearray(b'ab')",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src="def f():\n    return bytearray(b'ab')\n",
+        new_src="def f():\n    return b'ab'\n",
+        old_repr="bytearray(b'ab')",
+        new_repr="b'ab'",
+        contains=("assert type(_seam_result) is bytearray",),
+    )
+    _assert_rich_snippet(
+        tmp_path,
+        monkeypatch,
+        old_src="def f(buf):\n    buf.append(0x62)\n    return None\n",
+        new_src="def f(buf):\n    buf.append(0x63)\n    return None\n",
+        old_repr="None",
+        new_repr="None",
+        args_repr=("bytearray(b'a')",),
+        field="mutation",
+        old_mutated="((bytearray(b'ab'),), {})",
+        new_mutated="((bytearray(b'ac'),), {})",
+        contains=("arg0 = bytearray(b'a')", "assert arg0 == bytearray(b'ab')"),
+    )
+
+
+def test_phase36_snippet_import_collision_is_safe() -> None:
+    decimal_result = _rich_snippet_result(
+        old_repr="Decimal('1')", new_repr="Decimal('2')", qualname="Decimal"
+    )
+    assert pytest_snippet(decimal_result) is None
+    uuid_result = _rich_snippet_result(
+        old_repr="UUID('12345678-1234-5678-1234-567812345678')",
+        new_repr="UUID('12345678-1234-5678-1234-567812345679')",
+        qualname="UUID",
+    )
+    assert pytest_snippet(uuid_result) is None
+    datetime_result = _rich_snippet_result(
+        old_repr="datetime.date(2024, 1, 2)",
+        new_repr="datetime.date(2024, 1, 3)",
+        qualname="datetime",
+    )
+    assert pytest_snippet(datetime_result) is None
+
+
+def test_phase36_snippet_rejects_untrusted_reprs() -> None:
+    injection = "__import__('os').system('x')"
+    value_result = _rich_snippet_result(old_repr=injection, new_repr="0")
+    assert pytest_snippet(value_result) is None
+    mutated_result = _rich_snippet_result(
+        old_repr="None",
+        new_repr="None",
+        args_repr=("[]",),
+        field="mutation",
+        old_mutated=injection,
+        new_mutated="(([],), {})",
+    )
+    assert pytest_snippet(mutated_result) is None
+    nested_mutated = _rich_snippet_result(
+        old_repr="None",
+        new_repr="None",
+        args_repr=("[]",),
+        field="mutation",
+        old_mutated="((__import__('os').system('x'),), {})",
+        new_mutated="(([],), {})",
+    )
+    assert pytest_snippet(nested_mutated) is None
+    args_result = _rich_snippet_result(
+        old_repr="0", new_repr="1", args_repr=(injection,)
+    )
+    assert pytest_snippet(args_result) is None

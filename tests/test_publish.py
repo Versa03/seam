@@ -18,6 +18,7 @@ from seam_diff.publish import (
     CommentResult,
     GitHubClient,
     PublishError,
+    _count_resource_regressions,
     check_conclusion,
     parse_labels_json,
     publish_receipt,
@@ -511,6 +512,7 @@ def _resources(
     *,
     mem: bool = False,
     cpu: bool = False,
+    opcode: bool = False,
     scaling: bool = False,
     mem_ratio: float = 4.0,
     cpu_ratio: float = 6.0,
@@ -525,6 +527,7 @@ def _resources(
         "new_cpu_median_us": 600.0,
         "cpu_ratio": cpu_ratio,
         "cpu_regression": cpu,
+        "opcode_regression": opcode,
         "scaling": {
             "param": "items",
             "sizes": [64, 256, 1024],
@@ -613,6 +616,78 @@ def test_check_conclusion_counts_multiple_resource_regressions_and_ignores_malfo
     assert check_conclusion(receipt, fail_on_resource_regression=True) == (
         "failure",
         "No divergence found; 2 resource regressions",
+    )
+
+
+def test_count_resource_regressions_counts_only_true_opcode_regression():
+    receipt = _regression_receipt(
+        [
+            _resources(opcode=True),
+            _resources(opcode=False),
+            _resources(),
+        ]
+    )
+    receipt["results"].extend(
+        [
+            _result(
+                "pkg/mod.py::bad1",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources={**_resources(), "opcode_regression": 1},
+            ),
+            _result(
+                "pkg/mod.py::bad2",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources={**_resources(), "opcode_regression": "true"},
+            ),
+            _result(
+                "pkg/mod.py::bad3",
+                verdict="NO_DIVERGENCE_FOUND",
+                resources={**_resources(), "opcode_regression": None},
+            ),
+        ]
+    )
+    assert _count_resource_regressions(receipt) == 1
+
+
+def test_check_conclusion_with_opcode_regression_only():
+    receipt = _regression_receipt([_resources(opcode=True)])
+    assert check_conclusion(receipt) == (
+        "neutral",
+        "No divergence found (1 checked; 1 resource regression)",
+    )
+    assert check_conclusion(receipt, fail_on_resource_regression=True) == (
+        "failure",
+        "No divergence found; 1 resource regression",
+    )
+    assert check_conclusion(receipt, fail_on_divergence=True) == (
+        "neutral",
+        "No divergence found (1 checked; 1 resource regression)",
+    )
+    assert not BANNED.search(check_conclusion(receipt)[1])
+    assert not BANNED.search(check_conclusion(receipt, fail_on_resource_regression=True)[1])
+
+
+def test_check_conclusion_ignores_non_bool_opcode_regression():
+    receipt = _regression_receipt(
+        [
+            _result(
+                "pkg/mod.py::one",
+                verdict="NO_DIVERGENCE_FOUND",
+                inputs_run=100,
+                resources={**_resources(), "opcode_regression": 1},
+            ),
+            _result(
+                "pkg/mod.py::two",
+                verdict="NO_DIVERGENCE_FOUND",
+                inputs_run=100,
+                resources={**_resources(), "opcode_regression": "true"},
+            ),
+        ]
+    )
+    assert _count_resource_regressions(receipt) == 0
+    assert check_conclusion(receipt, fail_on_resource_regression=True) == (
+        "success",
+        "No divergence found (2 checked)",
     )
 
 
