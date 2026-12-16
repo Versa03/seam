@@ -214,7 +214,7 @@ jobs:
             gh release download --repo "$wheel_repo" --pattern "*.whl" --dir .seam-dist -- "$SEAM_WHEEL_RELEASE"
             uv pip install --python .seam-venv/bin/python .seam-dist/*.whl
           else
-            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/review-receipts.git}"
+            seam_spec="${SEAM_INSTALL_SPEC:-git+https://github.com/Versa03/seam.git}"
             uv pip install --python .seam-venv/bin/python -- "$seam_spec"
           fi
 

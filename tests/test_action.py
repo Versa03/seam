@@ -530,7 +530,7 @@ def test_check_installs_seam_and_target_dependencies():
     assert seam_step["env"]["SEAM_INSTALL_SPEC"] == "${{ vars.SEAM_INSTALL_SPEC }}"
     assert seam_step["env"]["SEAM_WHEEL_RELEASE"] == "${{ vars.SEAM_WHEEL_RELEASE }}"
     assert "gh release download" in seam_step["run"]
-    assert "git+https://github.com/Versa03/review-receipts.git" in seam_step["run"]
+    assert "git+https://github.com/Versa03/seam.git" in seam_step["run"]
     assert '-- "$seam_spec"' in seam_step["run"]
     assert '-- "$SEAM_WHEEL_RELEASE"' in seam_step["run"]
     assert "uv venv .seam-venv" in seam_step["run"]
@@ -772,7 +772,7 @@ def test_publish_installs_only_seam_and_runs_publish_command():
     assert install["env"]["SEAM_INSTALL_SPEC"] == "${{ vars.SEAM_INSTALL_SPEC }}"
     assert install["env"]["SEAM_WHEEL_RELEASE"] == "${{ vars.SEAM_WHEEL_RELEASE }}"
     assert "gh release download" in install["run"]
-    assert "git+https://github.com/Versa03/review-receipts.git" in install["run"]
+    assert "git+https://github.com/Versa03/seam.git" in install["run"]
     assert '-- "$seam_spec"' in install["run"]
     assert '-- "$SEAM_WHEEL_RELEASE"' in install["run"]
     assert ".seam-venv" in install["run"]
