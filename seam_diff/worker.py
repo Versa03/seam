@@ -237,7 +237,8 @@ def _start_watchdog(parent_pid: int) -> None:
         def loop() -> None:
             while True:
                 time.sleep(0.5)
-                _tracemalloc_idle.wait(timeout=1.0)
+                if not _tracemalloc_idle.is_set():
+                    continue
                 try:
                     if os.getppid() != parent_pid:
                         os._exit(3)
@@ -531,6 +532,7 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
     peak_mem_bytes = 0
     try:
         _guard_active = True
+        tracemalloc.reset_peak()
         try:
             result = target(*mem_args, **mem_kwargs)
             _consume_generator(result)
@@ -604,6 +606,21 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
             op_c_calls += 1
         return on_profile
 
+    mon = getattr(sys, "monitoring", None)
+    mon_tool_id: int | None = None
+    if mon is not None:
+        _worker_code = sys._getframe().f_code
+
+        def on_instruction(code: Any, offset: int) -> None:
+            nonlocal op_py_opcodes
+            if code is not _worker_code:
+                op_py_opcodes += 1
+
+        for tid in (3, 4, 2, 1, 0, 5):
+            if mon.get_tool(tid) is None:
+                mon_tool_id = tid
+                break
+
     result = None
     caught = None
     exc_type = None
@@ -615,7 +632,12 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
         _guard_active = True
         try:
             try:
-                sys.settrace(on_trace)
+                if mon is not None and mon_tool_id is not None:
+                    mon.use_tool_id(mon_tool_id, "seam_profile")
+                    mon.register_callback(mon_tool_id, mon.events.INSTRUCTION, on_instruction)
+                    mon.set_events(mon_tool_id, mon.events.INSTRUCTION)
+                else:
+                    sys.settrace(on_trace)
                 sys.setprofile(on_profile)
                 result = target(*op_args, **op_kwargs)
                 if type(result) is types.GeneratorType:
@@ -628,7 +650,16 @@ def _op_profile(req: dict[str, Any]) -> dict[str, Any]:
                 exc_type = _typename(caught)
         finally:
             sys.setprofile(None)
-            sys.settrace(None)
+            if mon is not None and mon_tool_id is not None:
+                try:
+                    mon.set_events(mon_tool_id, 0)
+                finally:
+                    try:
+                        mon.register_callback(mon_tool_id, mon.events.INSTRUCTION, None)
+                    finally:
+                        mon.free_tool_id(mon_tool_id)
+            else:
+                sys.settrace(None)
             opcodes = op_py_opcodes + op_c_calls
             if isinstance(result, types.GeneratorType):
                 try:

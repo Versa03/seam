@@ -1830,7 +1830,7 @@ def _fmt_class(value: str | None) -> str:
 
 
 def _fmt_r2(value: float | None) -> str:
-    return "—" if value is None else f"{float(value):.3f}"
+    return "—" if value is None else f"{round(float(value), 4):.3f}"
 
 
 def _scaling_line(scaling: ScalingProbe) -> str:
