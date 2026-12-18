@@ -15,15 +15,17 @@ def camelize(text: str, uppercase_first_letter: bool = True) -> str:
 
 def ordinal(number: int) -> str:
     """Return the English ordinal suffix for an integer."""
-    value = abs(int(number))
-    if value % 100 in (11, 12, 13):
+    n = abs(int(number))
+    last_two = n % 100
+    if 11 <= last_two <= 13:
         return "th"
-    return {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")
+    suffixes = {1: "st", 2: "nd", 3: "rd"}
+    return suffixes.get(n % 10, "th")
 
 
 def ordinalize(number: int) -> str:
     """Format an integer with its English ordinal suffix."""
-    return "{}{}".format(number, ordinal(number))
+    return f"{number}{ordinal(number)}"
 
 
 def register_rule(singular: str, plural: str) -> None:
